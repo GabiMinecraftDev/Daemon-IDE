@@ -1,7 +1,5 @@
 use std::ops::Range;
 
-/// Récupère l'indentation de la ligne située au curseur.
-/// cursor utilise un index en caractères Unicode.
 pub fn indentation_for_newline(text: &str, cursor: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let cursor = cursor.min(chars.len());
@@ -17,8 +15,6 @@ pub fn indentation_for_newline(text: &str, cursor: usize) -> String {
         .collect()
 }
 
-/// Réindentation simple basée sur les accolades, crochets et parenthèses.
-/// Ce n'est pas un formateur syntaxique complet.
 pub fn reindent_range(
     text: &str,
     range: Range<usize>,

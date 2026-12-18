@@ -7,7 +7,6 @@ pub fn matching_pair(text: &str, cursor: usize) -> Option<usize> {
 
     let pairs = [('(', ')'), ('[', ']'), ('{', '}')];
 
-    // Recherche depuis une ouverture.
     if cursor < chars.len() {
         if let Some(&(open, close)) = pairs.iter().find(|&&(open, _)| chars[cursor] == open) {
             let mut depth = 0;
@@ -28,7 +27,6 @@ pub fn matching_pair(text: &str, cursor: usize) -> Option<usize> {
         }
     }
 
-    // Recherche depuis une fermeture.
     if cursor > 0 {
         if let Some(&(open, close)) = pairs.iter().find(|&&(_, close)| chars[cursor - 1] == close) {
             let mut depth = 0;

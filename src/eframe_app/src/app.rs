@@ -24,7 +24,6 @@ impl WindowEvents {
 }
 
 pub struct DaemonIDEApp {
-    // État persistant de l'interface
     ui_state: egui_ui::UiState,
 }
 

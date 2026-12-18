@@ -116,6 +116,9 @@ d’installation attend le fichier
 
 L’application est installée dans
 `%LOCALAPPDATA%\Programs\DaemonIDE` et un raccourci est ajouté au menu Démarrer.
+Sous Windows, Daemon IDE détecte les GPU dédiés NVIDIA, AMD et Intel Arc et
+enregistre dans les préférences graphiques Windows le GPU à privilégier selon
+la source d’alimentation. Ce choix est pris en compte au prochain lancement.
 
 ## Compilation croisée
 

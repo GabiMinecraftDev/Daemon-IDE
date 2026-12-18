@@ -8,7 +8,6 @@ use syntect::util::LinesWithEndings;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighlightSegment {
-    /// Positions en octets UTF-8 dans la ligne.
     pub start: usize,
     pub end: usize,
     pub text: String,
@@ -29,7 +28,6 @@ impl Default for SyntaxEngine {
 
 impl SyntaxEngine {
     pub fn new() -> Self {
-        // Syntaxes de `bat` : TypeScript, TSX, TOML, Dockerfile, Kotlin, etc.
         let syntaxes = two_face::syntax::extra_newlines();
         let themes = ThemeSet::load_defaults();
 
@@ -149,8 +147,6 @@ impl SyntaxEngine {
         self.highlight(full_text, syntax, usize::MAX)
     }
 
-    /// Pipeline commun : analyse syntect, puis couleur du thème, avec une
-    /// couleur de secours pour les mots clés que le thème ne colore pas.
     fn highlight(
         &self,
         full_text: &str,
@@ -200,8 +196,6 @@ impl SyntaxEngine {
     }
 }
 
-/// Familles de scopes considérées comme des mots clés. La première entrée
-/// doit rester `keyword.operator` (voir `is_keyword`).
 fn keyword_scopes() -> [Scope; 5] {
     [
         "keyword.operator",
@@ -222,7 +216,6 @@ fn is_keyword(stack: &[Scope], token: &str, scopes: &[Scope; 5]) -> bool {
         return false;
     };
 
-    // `and`, `new`, `sizeof` sont des mots clés ; `+` ou `=` n'en sont pas.
     !scopes[0].is_prefix_of(*scope) || token.trim_start().starts_with(char::is_alphabetic)
 }
 

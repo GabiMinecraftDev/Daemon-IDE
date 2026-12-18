@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,13 +133,42 @@ impl GpuPowerManager {
 
     #[cfg(target_os = "windows")]
     fn configure_windows(&self) {
-        match self.preference {
-            GpuPreference::PowerSaving => {
-                println!("[GPU] Windows: power-saving preference requested");
+        let preference = match self.preference {
+            GpuPreference::PowerSaving => 1,
+            GpuPreference::HighPerformance => 2,
+        };
+        let executable = match std::env::current_exe() {
+            Ok(executable) => executable,
+            Err(error) => {
+                eprintln!("[GPU] Windows: failed to locate the application executable: {error}");
+                return;
             }
+        };
 
-            GpuPreference::HighPerformance => {
-                println!("[GPU] Windows: high-performance preference requested");
+        let result = Command::new("reg.exe")
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences",
+                "/v",
+            ])
+            .arg(executable.as_os_str())
+            .args(["/t", "REG_SZ", "/d"])
+            .arg(format!("GpuPreference={preference};"))
+            .arg("/f")
+            .output();
+
+        match result {
+            Ok(output) if output.status.success() => {
+                println!("[GPU] Windows: saved GPU preference {preference} for the next launch");
+            }
+            Ok(output) => {
+                eprintln!(
+                    "[GPU] Windows: failed to save GPU preference: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            Err(error) => {
+                eprintln!("[GPU] Windows: failed to run reg.exe: {error}");
             }
         }
     }
@@ -273,10 +302,81 @@ pub fn detect_dedicated_gpu() -> Option<GpuInfo> {
     {
         return detect_linux_gpu();
     }
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        return detect_windows_gpu();
+    }
+    #[cfg(target_os = "macos")]
     {
         None
     }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_windows_gpu() -> Option<GpuInfo> {
+    let output = match Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance -ClassName Win32_VideoController | ForEach-Object { Write-Output ($_.Name + [char]9 + $_.PNPDeviceID + [char]9 + $_.DriverVersion) }",
+        ])
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        Ok(output) => {
+            eprintln!(
+                "[GPU] Windows: adapter detection failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+            return None;
+        }
+        Err(error) => {
+            eprintln!("[GPU] Windows: failed to run PowerShell for adapter detection: {error}");
+            return None;
+        }
+    };
+
+    parse_windows_gpu_inventory(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_windows_gpu_inventory(inventory: &str) -> Option<GpuInfo> {
+    let mut gpus: Vec<_> = inventory
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.trim_end_matches('\r').split('\t');
+            let name = fields.next()?.trim();
+            let pci_id = fields.next()?.trim();
+            let driver = fields.next().unwrap_or_default().trim();
+            let device = pci_id.to_ascii_uppercase();
+
+            let vendor = if device.contains("VEN_10DE") {
+                GpuVendor::Nvidia
+            } else if device.contains("VEN_1002") {
+                GpuVendor::AMD
+            } else if device.contains("VEN_8086") && name.to_ascii_lowercase().contains("arc") {
+                GpuVendor::Intel
+            } else {
+                return None;
+            };
+
+            Some(GpuInfo {
+                vendor,
+                pci_id: pci_id.to_string(),
+                driver: if driver.is_empty() {
+                    "unknown".to_string()
+                } else {
+                    driver.to_string()
+                },
+            })
+        })
+        .collect();
+    gpus.sort_by_key(|gpu| match gpu.vendor {
+        GpuVendor::Nvidia => 0,
+        GpuVendor::AMD => 1,
+        GpuVendor::Intel => 2,
+    });
+    gpus.into_iter().next()
 }
 
 #[cfg(target_os = "linux")]
@@ -348,4 +448,34 @@ fn detect_linux_gpu() -> Option<GpuInfo> {
         pci_id: device_id,
         driver,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_windows_gpu_inventory, GpuVendor};
+
+    #[test]
+    fn windows_gpu_inventory_prefers_nvidia_over_other_adapters() {
+        let inventory = concat!(
+            "Intel(R) UHD Graphics\tPCI\\VEN_8086&DEV_9A49\t31.0.101.5590\n",
+            "AMD Radeon RX 7800 XT\tPCI\\VEN_1002&DEV_747E\t32.0.12033.1030\n",
+            "NVIDIA GeForce RTX 4070\tPCI\\VEN_10DE&DEV_2786\t32.0.15.7216\n",
+        );
+
+        let gpu = parse_windows_gpu_inventory(inventory).expect("dedicated GPU should be found");
+
+        assert_eq!(gpu.vendor, GpuVendor::Nvidia);
+        assert!(gpu.pci_id.contains("DEV_2786"));
+        assert_eq!(gpu.driver, "32.0.15.7216");
+    }
+
+    #[test]
+    fn windows_gpu_inventory_ignores_integrated_and_non_pci_adapters() {
+        let inventory = concat!(
+            "Intel(R) UHD Graphics\tPCI\\VEN_8086&DEV_9A49\t31.0.101.5590\n",
+            "Microsoft Basic Display Adapter\tROOT\\BasicDisplay\t10.0.1.0\n",
+        );
+
+        assert!(parse_windows_gpu_inventory(inventory).is_none());
+    }
 }
