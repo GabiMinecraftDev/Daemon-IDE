@@ -1,6 +1,4 @@
 #!cfg_attr(not(target_arch = "wasm32"), windows_subsystem = "windows")
-
-mod file_manager;
 mod gpu_renderer;
 
 use gpu_renderer::GpuPowerManager;
