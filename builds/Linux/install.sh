@@ -3,7 +3,7 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROJECT_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
-BUILD_DIR="$PROJECT_ROOT/target/x86_64-unknown-linux-gnu/release"
+BUILD_DIR="$PROJECT_ROOT/target/release"
 APP_DIR="$HOME/.local/opt/daemonide"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 ICON_DIR="$DATA_DIR/icons/hicolor/256x256/apps"

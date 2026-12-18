@@ -3,7 +3,7 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROJECT_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
-BUILD_DIR="$PROJECT_ROOT/target/aarch64-apple-darwin/release"
+BUILD_DIR="$PROJECT_ROOT/target/release"
 APP_DIR="$HOME/Applications/Daemon IDE.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 
