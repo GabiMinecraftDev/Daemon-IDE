@@ -1,0 +1,19 @@
+[package]
+name = "plutonium_engine"
+description = "edition engine for daemonide"
+
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+name = "plutonium_engine"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+ropey = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+syntect = { workspace = true }
+thiserror = { workspace = true }
+two-face = { workspace = true }

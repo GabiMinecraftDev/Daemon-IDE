@@ -1,0 +1,16 @@
+[package]
+name = "egui_ui"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+egui = { workspace = true }
+egui_glow = { workspace = true }
+rfd = "0.15"
+portable-pty = "0.9"
+crossbeam-channel = "0.5"
+plutonium_engine = { path = "../../plutonium-engine" }

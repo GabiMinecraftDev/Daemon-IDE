@@ -1,0 +1,10 @@
+[package]
+name = "eframe_app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { workspace = true, features = ["glow"] }
+egui = { workspace = true }
+egui_ui = { path = "../egui_ui" }
+image = { version = "0.25", default-features = false, features = ["png"] }
