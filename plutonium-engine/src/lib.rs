@@ -4,8 +4,11 @@ pub mod config;
 pub mod document;
 pub mod editing;
 pub mod errors;
+pub mod fold;
+pub mod format;
 pub mod indentation;
 pub mod pairs;
+pub mod search;
 pub mod state;
 pub mod syntax;
 
@@ -15,6 +18,10 @@ pub use config::EditorConfig;
 pub use document::Document;
 pub use editing::apply_text_edit;
 pub use errors::EditorError;
+pub use fold::{FoldRegion, fold_regions, hidden_line_ranges, is_line_hidden, region_starting_at};
+pub use format::{FormatError, format_text};
+pub use pairs::find_bracket_match;
+pub use search::{SearchError, SearchOptions};
 pub use state::{validate_file_name, EditorState};
 pub use syntax::{HighlightSegment, SyntaxEngine};
 

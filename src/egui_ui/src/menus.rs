@@ -19,16 +19,28 @@ pub fn render(ui: &mut Ui, on_action: &mut impl FnMut(&str)) {
         "Edit",
         on_action,
         &[
-            ("Undo", "Ctrl+Z", "", false),
-            ("Redo", "Ctrl+Y", "", false),
+            ("Undo", "Ctrl+Z", "undo", true),
+            ("Redo", "Ctrl+Y", "redo", true),
+            ("-", "", "", false),
             ("Select All", "Ctrl+A", "select_all", true),
+            ("-", "", "", false),
+            ("Find…", "Ctrl+F", "find", true),
+            ("Replace…", "Ctrl+H", "replace", true),
+            ("Go to Line…", "Ctrl+G", "go_to_line", true),
+            ("-", "", "", false),
+            ("Format Document", "Shift+Alt+F", "format_document", true),
+            ("Toggle Read-Only Mode", "Ctrl+Shift+R", "toggle_read_only", true),
         ],
     );
     menu(
         ui,
         "Selection",
         on_action,
-        &[("Select All", "Ctrl+A", "select_all", true)],
+        &[
+            ("Select All", "Ctrl+A", "select_all", true),
+            ("Select Next Occurrence", "Ctrl+D", "select_next_occurrence", true),
+            ("Select All Occurrences", "Ctrl+Shift+L", "select_all_occurrences", true),
+        ],
     );
     menu(
         ui,
@@ -37,6 +49,11 @@ pub fn render(ui: &mut Ui, on_action: &mut impl FnMut(&str)) {
         &[
             ("Toggle Explorer", "", "toggle_explorer", true),
             ("Toggle Terminal", "Ctrl+`", "toggle_terminal", true),
+            ("Toggle Minimap", "Ctrl+Shift+M", "toggle_minimap", true),
+            ("-", "", "", false),
+            ("Toggle Fold at Cursor", "Ctrl+Shift+F", "toggle_fold", true),
+            ("Fold All", "", "fold_all", true),
+            ("Unfold All", "", "unfold_all", true),
         ],
     );
     menu(
@@ -62,6 +79,10 @@ fn menu(
     ui.menu_button(RichText::new(title).color(theme::TEXT_MUTED), |ui| {
         ui.set_min_width(210.0);
         for (label, shortcut, action, enabled) in items {
+            if *label == "-" {
+                ui.separator();
+                continue;
+            }
             let clicked = ui.horizontal(|ui| {
                 let response = ui.add_enabled(*enabled, egui::Button::new(*label).frame(false));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

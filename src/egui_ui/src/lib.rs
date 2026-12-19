@@ -1,6 +1,9 @@
+pub mod dialogs;
 pub mod editor;
 pub mod explorer;
+pub mod find_panel;
 pub mod menus;
+pub mod minimap;
 pub mod terminal;
 pub mod theme;
 pub mod toolbar;
@@ -15,6 +18,10 @@ pub struct UiState {
     pub show_explorer: bool,
     pub show_terminal: bool,
     pub about_open: bool,
+    /// Show the "unsaved files" confirmation before quitting.
+    pub quit_prompt: bool,
+    /// Set once the user confirmed that the application may close.
+    pub allow_quit: bool,
 }
 
 impl Default for UiState {
@@ -26,6 +33,8 @@ impl Default for UiState {
             show_explorer: true,
             show_terminal: false,
             about_open: false,
+            quit_prompt: false,
+            allow_quit: false,
         }
     }
 }
@@ -43,7 +52,7 @@ pub fn render(ui: &mut Ui, state: &mut UiState, on_event: &mut impl FnMut(&str))
     ui.vertical(|ui| {
         toolbar::render(ui, on_event);
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            render_status_bar(ui, state);
+            render_status_bar(ui, state, on_event);
 
             let terminal_height = if state.show_terminal {
                 185.0_f32.min(ui.available_height() * 0.35)
@@ -85,9 +94,44 @@ pub fn render(ui: &mut Ui, state: &mut UiState, on_event: &mut impl FnMut(&str))
         });
     });
     menus::show_about(&ctx, &mut state.about_open);
+    dialogs::show(&ctx, state);
 }
 
 fn handle_shortcuts(ctx: &egui::Context, on_event: &mut impl FnMut(&str)) {
+    use egui::{Key, Modifiers};
+    let cmd = Modifiers::COMMAND;
+    let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+
+    // Shortcuts that the text field would otherwise handle itself (undo, Ctrl+H = backspace…)
+    // are consumed. The most specific combination always comes first.
+    let consumed: [(Modifiers, Key, &str); 14] = [
+        (cmd_shift, Key::Z, "redo"),
+        (cmd, Key::Y, "redo"),
+        (cmd, Key::Z, "undo"),
+        (cmd_shift, Key::L, "select_all_occurrences"),
+        (cmd_shift, Key::F, "toggle_fold"),
+        (cmd, Key::D, "select_next_occurrence"),
+        (cmd, Key::F, "find"),
+        (cmd, Key::H, "replace"),
+        (cmd, Key::G, "go_to_line"),
+        (Modifiers::SHIFT, Key::F3, "find_previous"),
+        (Modifiers::NONE, Key::F3, "find_next"),
+        (Modifiers::SHIFT | Modifiers::ALT, Key::F, "format_document"),
+        (cmd_shift, Key::M, "toggle_minimap"),
+        (cmd_shift, Key::R, "toggle_read_only"),
+    ];
+    let mut actions: Vec<&str> = Vec::new();
+    ctx.input_mut(|input| {
+        for (modifiers, key, action) in consumed {
+            if input.consume_key(modifiers, key) {
+                actions.push(action);
+            }
+        }
+    });
+    for action in actions {
+        on_event(action);
+    }
+
     let shortcuts = ctx.input(|input| {
         let command = input.modifiers.command;
         [
@@ -109,7 +153,9 @@ fn handle_shortcuts(ctx: &egui::Context, on_event: &mut impl FnMut(&str)) {
     }
 }
 
-fn render_status_bar(ui: &mut Ui, state: &UiState) {
+fn render_status_bar(ui: &mut Ui, state: &UiState, on_event: &mut impl FnMut(&str)) {
+    let document = state.editor.documents.get(state.editor.active);
+    let cursor = state.editor.cursor_info();
     egui::Frame::new()
         .fill(theme::ACCENT_SOFT)
         .inner_margin(egui::Margin::symmetric(8, 3))
@@ -118,22 +164,57 @@ fn render_status_bar(ui: &mut Ui, state: &UiState) {
             ui.set_height(22.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("⑂ main").small().color(theme::TEXT));
-                ui.label(RichText::new("0  0").small().color(theme::TEXT_MUTED));
+                if let Some(notice) = state.editor.notice() {
+                    ui.label(RichText::new(notice).small().color(theme::TEXT));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(500));
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new("UTF-8").small().color(theme::TEXT_MUTED));
+                    let Some(doc) = document else {
+                        return;
+                    };
+
+                    let position = if cursor.selected_chars > 0 {
+                        format!(
+                            "Ln {}, Col {} ({} selected)",
+                            cursor.line, cursor.column, cursor.selected_chars
+                        )
+                    } else {
+                        format!("Ln {}, Col {}", cursor.line, cursor.column)
+                    };
+                    ui.label(RichText::new(position).small().color(theme::TEXT_MUTED));
                     ui.label(
-                        RichText::new("Ln 1, Col 1")
-                            .small()
-                            .color(theme::TEXT_MUTED),
+                        RichText::new(format!(
+                            "{} lines · {} chars",
+                            doc.buffer.line_count(),
+                            doc.buffer.char_count()
+                        ))
+                        .small()
+                        .color(theme::TEXT_MUTED),
                     );
-                    if let Some(doc) = state.editor.documents.get(state.editor.active) {
-                        ui.label(
-                            RichText::new(doc.title.as_str())
-                                .small()
-                                .strong()
-                                .color(theme::TEXT),
-                        );
+
+                    let (label, color) = if doc.read_only {
+                        ("READ ONLY", theme::TEXT)
+                    } else {
+                        ("Read-only: off", theme::TEXT_MUTED)
+                    };
+                    if ui
+                        .add(
+                            egui::Label::new(RichText::new(label).small().color(color))
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Toggle read-only mode (Ctrl+Shift+R)")
+                        .clicked()
+                    {
+                        on_event("toggle_read_only");
                     }
+                    ui.label(
+                        RichText::new(doc.title.as_str())
+                            .small()
+                            .strong()
+                            .color(theme::TEXT),
+                    );
                 });
             });
         });
@@ -148,3 +229,4 @@ mod tests {
         assert!(!UiState::default().show_terminal);
     }
 }
+

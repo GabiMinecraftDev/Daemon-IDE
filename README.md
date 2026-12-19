@@ -17,6 +17,13 @@ dark interface with a file explorer, a tabbed editor, and an integrated terminal
 - Integrated system terminal
 - File, Edit, Selection, View, Terminal, and Help menus
 - Support for common shortcuts
+- Undo / Redo (grouped by word), unsaved-changes confirmation on tab close and on quit
+- Dynamic line numbers, real caret position (Ln/Col), line / character counts
+- Go to line, find & replace (plain text or regex), minimap
+- Multiple occurrence selection with multi-cursor typing
+- Active line and matching bracket highlighting, code folding
+- Automatic formatting (JSON, Rust via rustfmt, brace languages re-indent)
+- Read-only mode
 
 ### Shortcuts
 
@@ -27,6 +34,14 @@ dark interface with a file explorer, a tabbed editor, and an integrated terminal
 | Save | `Ctrl+S` |
 | Close tab | `Ctrl+W` |
 | Select all | `Ctrl+A` |
+| Undo / Redo | `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) |
+| Find / Replace | `Ctrl+F` / `Ctrl+H` (`F3` / `Shift+F3` next / previous) |
+| Go to line | `Ctrl+G` |
+| Select next occurrence / all occurrences | `Ctrl+D` / `Ctrl+Shift+L` |
+| Format document | `Shift+Alt+F` |
+| Toggle fold at cursor | `Ctrl+Shift+F` |
+| Toggle minimap | `Ctrl+Shift+M` |
+| Toggle read-only | `Ctrl+Shift+R` |
 | Show or hide the terminal | <kbd>Ctrl</kbd>+<kbd>`</kbd> |
 
 > On macOS, modifier keys may be adapted by the system and egui.

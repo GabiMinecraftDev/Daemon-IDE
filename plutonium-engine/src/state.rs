@@ -45,12 +45,11 @@ impl EditorState {
             .create_new(true)
             .open(&path)?;
 
-        self.documents.push(Document {
-            title: name.to_owned(),
-            path: Some(path),
-            buffer: EditorBuffer::new(),
-            dirty: false,
-        });
+        self.documents.push(Document::new(
+            Some(path),
+            name.to_owned(),
+            EditorBuffer::new(),
+        ));
         self.active = self.documents.len() - 1;
         self.creating_new_file = false;
         self.new_file_name.clear();
@@ -74,12 +73,13 @@ impl EditorState {
                     .and_then(|name| name.to_str())
                     .unwrap_or("file")
                     .to_owned();
-                self.documents.push(Document {
-                    path: Some(path),
-                    title,
-                    buffer: EditorBuffer::from_text(&content),
-                    dirty: false,
-                });
+                let read_only = std::fs::metadata(&path)
+                    .map(|metadata| metadata.permissions().readonly())
+                    .unwrap_or(false);
+                let mut document =
+                    Document::new(Some(path), title, EditorBuffer::from_text(&content));
+                document.read_only = read_only;
+                self.documents.push(document);
                 self.active = self.documents.len() - 1;
             }
             Err(error) => eprintln!("[EDITOR] Could not open file: {error}"),
@@ -105,10 +105,32 @@ impl EditorState {
     }
 
     pub fn close_active(&mut self) {
-        if self.active < self.documents.len() {
-            self.documents.remove(self.active);
-            self.active = self.active.min(self.documents.len().saturating_sub(1));
+        self.close_document(self.active);
+    }
+
+    /// Closes a tab without asking anything and keeps the active tab coherent.
+    pub fn close_document(&mut self, index: usize) {
+        if index >= self.documents.len() {
+            return;
         }
+        self.documents.remove(index);
+        if index < self.active {
+            self.active -= 1;
+        }
+        self.active = self.active.min(self.documents.len().saturating_sub(1));
+    }
+
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.documents.iter().any(|document| document.dirty)
+    }
+
+    pub fn unsaved_document_indices(&self) -> Vec<usize> {
+        self.documents
+            .iter()
+            .enumerate()
+            .filter(|(_, document)| document.dirty)
+            .map(|(index, _)| index)
+            .collect()
     }
 }
 

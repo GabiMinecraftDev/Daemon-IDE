@@ -62,6 +62,15 @@ impl App for DaemonIDEApp {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
 
+        // Closing the window (Alt+F4, system menu…) with unsaved files asks first.
+        if ctx.input(|input| input.viewport().close_requested())
+            && !self.ui_state.allow_quit
+            && self.ui_state.editor.has_unsaved_changes()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.ui_state.quit_prompt = true;
+        }
+
         egui_ui::render_ui(ui, &mut self.ui_state, |action| {
             actions.push(action.to_owned());
         });
