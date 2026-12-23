@@ -19,7 +19,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Where the caret is, in the active document (1-based line and column).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CursorInfo {
     pub anchor: usize,
@@ -44,7 +43,6 @@ impl Default for CursorInfo {
 }
 
 impl CursorInfo {
-    /// Selection as an ordered char range.
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.head)..self.anchor.max(self.head)
     }
@@ -93,8 +91,6 @@ pub struct EditorState {
     layout_cache: Option<LayoutCache>,
     large_file_path: Option<String>,
     large_file_start_line: usize,
-
-    /// Tab waiting for a "save changes?" answer (document id).
     pub pending_close: Option<u64>,
     pub go_to_line: GoToLine,
     pub search: SearchState,
@@ -102,7 +98,6 @@ pub struct EditorState {
     cursor: CursorInfo,
     pending_selection: Option<PendingSelection>,
     pending_scroll_y: Option<f32>,
-    /// Extra selections of the multi-cursor mode (the last one is the primary).
     multi: Vec<(usize, usize)>,
     multi_revision: u64,
     fold_track: Option<FoldTrack>,
@@ -168,8 +163,6 @@ fn extension_of(document: &Document) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Replaces the content of `buffer` by `edited`, touching only the part that differs
-/// so that cursor, folding and undo history stay meaningful.
 fn replace_with_minimal_diff(
     buffer: &mut EditorBuffer,
     edited: &str,
@@ -187,7 +180,6 @@ impl EditorState {
         self.cursor
     }
 
-    /// A short-lived status message ("Formatted", "3 replacements"…).
     pub fn notice(&self) -> Option<&str> {
         self.notice
             .as_ref()
@@ -229,8 +221,6 @@ impl EditorState {
         };
         self.engine.save_active_to(path)
     }
-
-    /// Saves one tab. Returns `true` when the document is clean afterwards.
     pub fn save_document(&mut self, index: usize) -> bool {
         if index >= self.engine.documents.len() {
             return true;
@@ -243,7 +233,6 @@ impl EditorState {
         !self.engine.documents[index].dirty
     }
 
-    /// Saves every modified tab. Returns `true` when all of them were saved.
     pub fn save_all(&mut self) -> bool {
         let previous = self.engine.active;
         let mut all_saved = true;
@@ -254,7 +243,6 @@ impl EditorState {
         all_saved
     }
 
-    /// Closes a tab, asking for confirmation first when it has unsaved changes.
     pub fn request_close(&mut self, index: usize) {
         let Some(document) = self.engine.documents.get(index) else {
             return;
@@ -297,8 +285,6 @@ impl EditorState {
         ctx.memory_mut(|memory| memory.request_focus(id));
     }
 
-    // ---------------------------------------------------------------- undo / redo
-
     pub fn undo(&mut self) {
         self.history_step(true);
     }
@@ -331,9 +317,6 @@ impl EditorState {
         self.select_range(cursor, cursor, true);
     }
 
-    // ---------------------------------------------------------------- selection helpers
-
-    /// Selects a char range (anchor → head), reveals it and scrolls to it.
     pub fn select_range(&mut self, anchor: usize, head: usize, focus_editor: bool) {
         self.unfold_char(head);
         self.pending_selection = Some(PendingSelection {
@@ -355,8 +338,6 @@ impl EditorState {
         let regions = fold_regions(doc.buffer.text(), extension_of(doc).as_deref());
         unfold_line(&mut doc.folded_lines, &regions, line);
     }
-
-    // ---------------------------------------------------------------- go to line
 
     pub fn open_go_to_line(&mut self) {
         self.go_to_line.open = true;
@@ -399,8 +380,6 @@ impl EditorState {
         self.select_range(target, target, true);
     }
 
-    // ---------------------------------------------------------------- find / replace
-
     pub fn open_find(&mut self, with_replace: bool) {
         self.search.open = true;
         self.search.replace_visible = with_replace || self.search.replace_visible;
@@ -427,7 +406,6 @@ impl EditorState {
         }
     }
 
-    /// Recomputes the matches when the document, the query or the options changed.
     fn refresh_search(&mut self) {
         if !self.search.open {
             return;
@@ -468,8 +446,6 @@ impl EditorState {
             .position(|found| found.start == selection.start && found.end == selection.end);
     }
 
-    /// Selects the next / previous match. `from_start` keeps a match that begins
-    /// exactly at the selection start (used while typing the query).
     pub fn find_step(&mut self, forward: bool, from_start: bool) {
         self.refresh_search();
         if self.search.matches.is_empty() {
@@ -598,8 +574,6 @@ impl EditorState {
         }
     }
 
-    // ---------------------------------------------------------------- formatting / read-only
-
     pub fn format_document(&mut self) {
         let active = self.engine.active;
         let Some(doc) = self.engine.documents.get_mut(active) else {
@@ -653,10 +627,6 @@ impl EditorState {
     pub fn toggle_minimap(&mut self) {
         self.show_minimap = !self.show_minimap;
     }
-
-    // ---------------------------------------------------------------- multiple occurrences
-
-    /// Ctrl+D: selects the word under the caret, then adds the next occurrence.
     pub fn select_next_occurrence(&mut self) {
         let active = self.engine.active;
         let Some(doc) = self.engine.documents.get(active) else {
@@ -691,7 +661,6 @@ impl EditorState {
         }
     }
 
-    /// Ctrl+Shift+L: selects every occurrence of the selection (or of the word under the caret).
     pub fn select_all_occurrences(&mut self) {
         let active = self.engine.active;
         let Some(doc) = self.engine.documents.get(active) else {
@@ -724,8 +693,6 @@ impl EditorState {
         self.multi.clear();
     }
 
-    // ---------------------------------------------------------------- folding
-
     fn current_regions(&self) -> Option<(Vec<FoldRegion>, u64)> {
         let doc = self.engine.documents.get(self.engine.active)?;
         if is_large_document(doc.buffer.text()) {
@@ -737,7 +704,6 @@ impl EditorState {
         ))
     }
 
-    /// Folds or unfolds the region at the caret (innermost region containing the line).
     pub fn toggle_fold_at_cursor(&mut self) {
         let Some((regions, _)) = self.current_regions() else {
             return;
@@ -783,7 +749,6 @@ fn unfold_line(folded: &mut BTreeSet<usize>, regions: &[FoldRegion], line: usize
     });
 }
 
-/// Per-frame data computed before drawing the active document.
 struct FrameContext {
     large: bool,
     regions: Arc<Vec<FoldRegion>>,
@@ -793,14 +758,10 @@ struct FrameContext {
 }
 
 impl EditorState {
-    /// Work that needs the whole editor state: multi-cursor typing, fold bookkeeping,
-    /// search refresh. Returns `None` when no document is open.
     fn prepare_frame(&mut self, ctx: &egui::Context) -> Option<FrameContext> {
         let active = self.engine.active;
         let doc = self.engine.documents.get(active)?;
         let large = is_large_document(doc.buffer.text());
-
-        // Multi-cursor mode is dropped as soon as the buffer changes behind its back.
         if (!self.multi.is_empty() && doc.buffer.revision() != self.multi_revision)
             || doc.read_only
         {
@@ -854,7 +815,6 @@ impl EditorState {
         let revision = doc.buffer.revision();
         let line_count = doc.buffer.line_count();
 
-        // Keep folds attached to their code when lines are inserted or removed above them.
         if !doc.folded_lines.is_empty()
             && let Some(track) = self
                 .fold_track
@@ -1177,7 +1137,7 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
                         .filter(|cache| cache.text == doc.buffer.text())
                         .and_then(|cache| cache.minimap.clone());
                     let view = MinimapView {
-                        scroll_offset: scroll_output.state.offset().y,
+                        scroll_offset: scroll_output.state.clamped_offset().y,
                         viewport_height: scroll_output.inner_rect.height(),
                         content_height: scroll_output.content_size.y,
                         active_line: Some(cursor.line.saturating_sub(1)),
@@ -1351,7 +1311,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             multi.clear();
         }
 
-        // ---- cursor position ----
         let to_abs = |relative: usize| relative + page_start_char;
         let range_rel = output.cursor_range.map(|range| {
             (range.secondary.index.0, range.primary.index.0)
@@ -1384,8 +1343,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         }
         let head_abs = range_rel.map(|(_, head)| to_abs(head));
         let selection_is_empty = range_rel.is_none_or(|(a, h)| a == h);
-
-        // ---- geometry ----
         let galley = Arc::clone(&output.galley);
         let origin = output.galley_pos;
         let rows = collect_rows(&galley, origin, page_start_line);
@@ -1395,8 +1352,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         let gutter_right = gutter_left + gutter_width;
         let is_visible =
             |row: &RowGeom| row.bottom >= visible.top() - 2.0 && row.top <= visible.bottom() + 2.0;
-
-        // ---- active line highlight ----
         let head_rel = range_rel.map(|(_, head)| head);
         let cursor_row_line = head_rel
             .and_then(|head| row_for_char(&rows, head))
@@ -1421,7 +1376,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
         }
 
-        // ---- search matches ----
         if search.open && !search.matches.is_empty() {
             let lo = rows.iter().find(|row| is_visible(row)).map(|row| row.char_start);
             let hi = rows.iter().rev().find(|row| is_visible(row)).map(|row| row.char_start + row.char_len);
@@ -1455,7 +1409,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
         }
 
-        // ---- multiple selections ----
         for (start, end) in multi.iter() {
             let (start, end) = (
                 start.saturating_sub(page_start_char),
@@ -1475,7 +1428,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
         }
 
-        // ---- matching brackets ----
         if !large_document
             && selection_is_empty
             && let Some(head) = head_abs
@@ -1507,8 +1459,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
         }
 
-        // ---- gutter: line numbers and fold markers ----
-        let marker_ids = ui.id().with("fold-markers");
+        let marker_ids = ui.scope_id().with("fold-markers");
         for (position, row) in rows.iter().enumerate() {
             if !row.first_in_line || row.hidden() || !is_visible(row) {
                 continue;
@@ -1581,7 +1532,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
         }
 
-        // ---- completion popup ----
         let cursor_single = output.cursor_range.and_then(|range| range.single());
         let completion_allowed = !large_document
             && !read_only
@@ -1629,7 +1579,6 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
         }
 
-        // ---- programmatic selection / scrolling ----
         if let Some(selection) = pending_selection.take() {
             let (line, _) = doc.buffer.line_col(selection.head);
             let outside_page = large_document
@@ -1681,15 +1630,12 @@ fn paint_fold_marker(painter: &egui::Painter, rect: Rect, folded: bool, color: C
     painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
 }
 
-// ------------------------------------------------------------------ row geometry
-
 #[derive(Clone, Copy)]
 struct RowGeom {
     index: usize,
     char_start: usize,
     char_len: usize,
     has_newline: bool,
-    /// Logical line, relative to the displayed page.
     line: usize,
     first_in_line: bool,
     top: f32,
@@ -1737,7 +1683,6 @@ fn row_for_char(rows: &[RowGeom], char_index: usize) -> Option<&RowGeom> {
     position.checked_sub(1).map(|index| &rows[index])
 }
 
-/// Screen rectangles covering the page-relative char range (one per visual row).
 fn range_rects(
     galley: &egui::Galley,
     origin: Pos2,
@@ -1770,8 +1715,6 @@ fn range_rects(
     }
     rects
 }
-
-// ------------------------------------------------------------------ multi-cursor typing
 
 enum MultiEdit {
     Insert(String),
@@ -1825,7 +1768,6 @@ fn classify_event(event: &egui::Event) -> EventClass {
 enum MultiOutcome {
     Untouched,
     Cleared,
-    /// The text was edited; carries the new position of the primary caret.
     Edited(usize),
 }
 
@@ -1884,7 +1826,6 @@ fn apply_multi_edit(
     let mut carets = vec![0usize; count];
     let mut deltas = vec![0isize; count];
 
-    // Right to left, so earlier positions stay valid while we edit.
     for index in (0..count).rev() {
         let (start, end) = ranges[index];
         let before = buffer.char_count() as isize;
@@ -1927,8 +1868,6 @@ fn apply_multi_edit(
     }
     ranges.dedup();
 }
-
-// ------------------------------------------------------------------ text buffer adapter
 
 struct TextStyleOrMono;
 impl TextStyleOrMono {
@@ -1998,8 +1937,6 @@ impl egui::TextBuffer for PlutoniumTextBuffer<'_> {
     }
 }
 
-// ------------------------------------------------------------------ syntax layout
-
 fn hidden_format() -> TextFormat {
     TextFormat {
         font_id: FontId::monospace(1.0),
@@ -2019,8 +1956,6 @@ fn syntax_layout_job(
     build_layout(syntax, path, text, wrap_width, &[]).0
 }
 
-/// Builds the colored layout job. Lines inside `hidden` (folded code) get a zero-height
-/// invisible format: they stay in the text, so every cursor index remains valid.
 fn build_layout(
     syntax: &SyntaxEngine,
     path: Option<&Path>,

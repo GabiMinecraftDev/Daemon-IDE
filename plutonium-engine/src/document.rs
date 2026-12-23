@@ -8,15 +8,12 @@ static NEXT_DOCUMENT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 pub struct Document {
-    /// Identifier that stays stable while the document is open (tabs can move or close).
     pub id: u64,
     pub path: Option<PathBuf>,
     pub title: String,
     pub buffer: EditorBuffer,
     pub dirty: bool,
-    /// When set, the editor refuses every modification of the buffer.
     pub read_only: bool,
-    /// First lines of the code regions that are currently folded.
     pub folded_lines: BTreeSet<usize>,
 }
 

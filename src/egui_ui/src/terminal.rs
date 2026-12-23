@@ -3,7 +3,14 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use egui::{Color32, Margin, RichText, Stroke, TextEdit, Ui};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
 use std::thread;
+
+
+const CURSOR_POSITION_QUERY: &[u8] = b"\x1b[6n";
+const CURSOR_POSITION_REPLY: &[u8] = b"\x1b[1;1R";
+
+type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 
 pub struct TerminalState {
     output: String,
@@ -11,7 +18,7 @@ pub struct TerminalState {
     command: String,
     tx: Sender<String>,
     rx: Receiver<String>,
-    writer: Option<Box<dyn Write + Send>>,
+    writer: Option<SharedWriter>,
     _master: Option<Box<dyn MasterPty + Send>>,
     _child: Option<Box<dyn Child + Send + Sync>>,
     error: Option<String>,
@@ -86,9 +93,12 @@ impl TerminalState {
             }
         };
         let tx = self.tx.clone();
+        let writer: SharedWriter = Arc::new(Mutex::new(writer));
+        let reply_writer = Arc::clone(&writer);
         thread::spawn(move || {
             let mut buf = [0u8; 4096];
             let mut pending = Vec::new();
+            let mut query_tail = Vec::new();
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => {
@@ -99,6 +109,15 @@ impl TerminalState {
                         break;
                     }
                     Ok(n) => {
+                        let queries = count_cursor_queries(&mut query_tail, &buf[..n]);
+                        if queries > 0 {
+                            if let Ok(mut w) = reply_writer.lock() {
+                                for _ in 0..queries {
+                                    let _ = w.write_all(CURSOR_POSITION_REPLY);
+                                }
+                                let _ = w.flush();
+                            }
+                        }
                         let decoded = decode_utf8_chunk(&mut pending, &buf[..n]);
                         if !decoded.is_empty() && tx.send(decoded).is_err() {
                             break;
@@ -112,14 +131,17 @@ impl TerminalState {
         self._child = Some(child);
     }
     fn send_command(&mut self) {
-        let Some(writer) = self.writer.as_mut() else {
+        let Some(writer) = self.writer.as_ref() else {
             self.error = Some("The shell is not running.".into());
             return;
         };
-        let result = writer
-            .write_all(self.command.as_bytes())
-            .and_then(|()| writer.write_all(b"\r\n"))
-            .and_then(|()| writer.flush());
+        let result = match writer.lock() {
+            Ok(mut w) => w
+                .write_all(self.command.as_bytes())
+                .and_then(|()| w.write_all(b"\r"))
+                .and_then(|()| w.flush()),
+            Err(_) => Err(std::io::Error::other("terminal writer is unavailable")),
+        };
         if let Err(error) = result {
             self.error = Some(format!("Failed to send command: {error}"));
             return;
@@ -269,6 +291,20 @@ impl AnsiFilter {
     }
 }
 
+fn count_cursor_queries(tail: &mut Vec<u8>, bytes: &[u8]) -> usize {
+    let mut data = Vec::with_capacity(tail.len() + bytes.len());
+    data.extend_from_slice(tail);
+    data.extend_from_slice(bytes);
+    let count = data
+        .windows(CURSOR_POSITION_QUERY.len())
+        .filter(|w| *w == CURSOR_POSITION_QUERY)
+        .count();
+    let keep = data.len().min(CURSOR_POSITION_QUERY.len() - 1);
+    tail.clear();
+    tail.extend_from_slice(&data[data.len() - keep..]);
+    count
+}
+
 fn decode_utf8_chunk(pending: &mut Vec<u8>, bytes: &[u8]) -> String {
     pending.extend_from_slice(bytes);
     let mut decoded = String::new();
@@ -304,7 +340,7 @@ fn decode_utf8_chunk(pending: &mut Vec<u8>, bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{AnsiFilter, TerminalState, decode_utf8_chunk};
+    use super::{AnsiFilter, TerminalState, count_cursor_queries, decode_utf8_chunk};
 
     #[test]
     fn shell_is_not_started_until_the_terminal_is_rendered() {
@@ -331,6 +367,15 @@ mod tests {
         assert_eq!(decode_utf8_chunk(&mut pending, &bytes[..split]), "caf");
         assert_eq!(decode_utf8_chunk(&mut pending, &bytes[split..]), "é");
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn cursor_position_queries_are_detected_across_chunks() {
+        let mut tail = Vec::new();
+
+        assert_eq!(count_cursor_queries(&mut tail, b"abc\x1b["), 0);
+        assert_eq!(count_cursor_queries(&mut tail, b"6nxx\x1b[6n"), 2);
+        assert_eq!(count_cursor_queries(&mut tail, b"plain text"), 0);
     }
 
     #[test]

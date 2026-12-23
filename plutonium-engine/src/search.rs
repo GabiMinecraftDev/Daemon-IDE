@@ -1,11 +1,6 @@
-//! Find / replace helpers (plain text and regular expressions) and
-//! "select next occurrence" utilities. All positions are char indices.
-
 use std::ops::Range;
-
 use regex::{Regex, RegexBuilder};
 
-/// Upper bound of matches collected for highlighting and navigation.
 pub const MAX_MATCHES: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -41,7 +36,6 @@ pub fn build_regex(query: &str, options: SearchOptions) -> Result<Regex, SearchE
         .size_limit(10 * 1024 * 1024)
         .build()
         .map_err(|error| {
-            // Keep only the first line: regex errors are multi-line diagrams.
             let message = error.to_string();
             let summary = message
                 .lines()
@@ -53,7 +47,6 @@ pub fn build_regex(query: &str, options: SearchOptions) -> Result<Regex, SearchE
         })
 }
 
-/// Converts ascending byte offsets into char indices without rescanning the text.
 struct ByteToChar<'a> {
     text: &'a str,
     byte: usize,
@@ -80,7 +73,6 @@ impl<'a> ByteToChar<'a> {
     }
 }
 
-/// All non-empty matches, as char ranges (at most [`MAX_MATCHES`]).
 pub fn find_all(
     text: &str,
     query: &str,
@@ -112,8 +104,6 @@ fn char_to_byte(text: &str, char_index: usize) -> usize {
         .map_or(text.len(), |(byte, _)| byte)
 }
 
-/// The replacement text for the match located at `range`, with `$1`/`${name}`
-/// capture groups expanded in regex mode.
 pub fn replacement_for(
     text: &str,
     range: Range<usize>,
@@ -136,7 +126,6 @@ pub fn replacement_for(
     }
 }
 
-/// Replaces every match; returns the new text and the number of replacements.
 pub fn replace_all(
     text: &str,
     query: &str,
@@ -165,7 +154,6 @@ fn is_word_char(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
-/// The identifier around `index` (or touching it), if any.
 pub fn word_range_at(text: &str, index: usize) -> Option<Range<usize>> {
     let chars: Vec<char> = text.chars().collect();
     let index = index.min(chars.len());
@@ -180,8 +168,6 @@ pub fn word_range_at(text: &str, index: usize) -> Option<Range<usize>> {
     (start < end).then_some(start..end)
 }
 
-/// Next literal occurrence of `needle` starting at `from` and wrapping around,
-/// skipping the ranges listed in `taken`.
 pub fn next_occurrence(
     text: &str,
     needle: &str,
@@ -209,7 +195,6 @@ pub fn next_occurrence(
     })
 }
 
-/// Every literal occurrence of `needle` (at most [`MAX_MATCHES`]).
 pub fn all_occurrences(text: &str, needle: &str) -> Vec<Range<usize>> {
     if needle.is_empty() {
         return Vec::new();
@@ -314,7 +299,6 @@ mod tests {
         assert_eq!(word_range_at("  ", 1), None);
 
         assert_eq!(next_occurrence(text, "foo", 3, &[0..3]), Some(8..11));
-        // wraps around, skipping taken ranges
         assert_eq!(
             next_occurrence(text, "foo", 17, &[0..3, 8..11, 16..19]),
             None

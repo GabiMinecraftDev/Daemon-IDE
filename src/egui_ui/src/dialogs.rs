@@ -1,5 +1,3 @@
-//! Modal dialogs: unsaved changes confirmations and "Go to line".
-
 use crate::{UiState, editor};
 use egui::{Align, Context, Id, Key, Layout, Modal, RichText};
 
@@ -47,7 +45,7 @@ fn show_close_tab(ctx: &Context, editor: &mut editor::EditorState) {
     let title = editor.documents[index].title.clone();
 
     let mut choice = None;
-    Modal::new(Id::new("confirm-close-tab")).show(ctx, |ui| {
+    Modal::new(Id::unique("confirm-close-tab")).show(ctx, |ui| {
         ui.set_width(380.0);
         ui.heading("Unsaved changes");
         ui.add_space(6.0);
@@ -97,7 +95,7 @@ fn show_quit(ctx: &Context, state: &mut UiState) {
     }
 
     let mut choice = None;
-    Modal::new(Id::new("confirm-quit")).show(ctx, |ui| {
+    Modal::new(Id::unique("confirm-quit")).show(ctx, |ui| {
         ui.set_width(400.0);
         ui.heading("Quit Daemon IDE?");
         ui.add_space(6.0);
@@ -147,7 +145,7 @@ fn show_go_to_line(ctx: &Context, editor: &mut editor::EditorState) {
 
     let mut submit = false;
     let mut cancel = false;
-    Modal::new(Id::new("go-to-line")).show(ctx, |ui| {
+    Modal::new(Id::unique("go-to-line")).show(ctx, |ui| {
         ui.set_width(320.0);
         ui.heading("Go to line");
         ui.label(
@@ -158,7 +156,7 @@ fn show_go_to_line(ctx: &Context, editor: &mut editor::EditorState) {
         ui.add_space(6.0);
         let response = ui.add(
             egui::TextEdit::singleline(&mut editor.go_to_line.input)
-                .id(Id::new("go-to-line-input"))
+                .id(Id::unique("go-to-line-input"))
                 .desired_width(f32::INFINITY),
         );
         if editor.go_to_line.focus {

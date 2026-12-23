@@ -1,2 +1,5 @@
 /target/
 /App/
+/build-release.sh
+/changes.md
+/Cargo.lock

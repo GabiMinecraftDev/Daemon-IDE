@@ -1,10 +1,6 @@
-//! Detection of foldable code regions (brackets or indentation based).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-/// A foldable region. Folding hides the lines `start_line + 1 ..= last_hidden_line`;
-/// `start_line` always stays visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FoldRegion {
     pub start_line: usize,
@@ -51,8 +47,6 @@ fn starts_with_at(chars: &[char], index: usize, pattern: &str) -> bool {
         .all(|(offset, expected)| chars.get(index + offset) == Some(&expected))
 }
 
-/// Index just after the string literal opened at `index`, or `index + 1` when it
-/// is not closed on the same line.
 fn skip_string(chars: &[char], index: usize, quote: char) -> usize {
     let mut position = index + 1;
     while position < chars.len() {
@@ -233,7 +227,6 @@ fn indentation_regions(text: &str) -> Vec<FoldRegion> {
     regions
 }
 
-/// Foldable regions of `text`, sorted by start line (one region per line).
 pub fn fold_regions(text: &str, extension: Option<&str>) -> Vec<FoldRegion> {
     let extension = extension.unwrap_or_default().to_ascii_lowercase();
     if is_indentation_language(&extension) {
@@ -243,7 +236,6 @@ pub fn fold_regions(text: &str, extension: Option<&str>) -> Vec<FoldRegion> {
     }
 }
 
-/// The region starting at `line`, if any.
 pub fn region_starting_at(regions: &[FoldRegion], line: usize) -> Option<FoldRegion> {
     regions
         .binary_search_by_key(&line, |region| region.start_line)
@@ -251,7 +243,6 @@ pub fn region_starting_at(regions: &[FoldRegion], line: usize) -> Option<FoldReg
         .map(|index| regions[index])
 }
 
-/// Merged, sorted line ranges hidden by the folded start lines.
 pub fn hidden_line_ranges(
     regions: &[FoldRegion],
     folded_lines: &BTreeSet<usize>,
@@ -273,7 +264,6 @@ pub fn hidden_line_ranges(
     merged
 }
 
-/// Whether `line` belongs to one of the (sorted) hidden ranges.
 pub fn is_line_hidden(hidden: &[Range<usize>], line: usize) -> bool {
     let index = hidden.partition_point(|range| range.end <= line);
     hidden.get(index).is_some_and(|range| range.start <= line)

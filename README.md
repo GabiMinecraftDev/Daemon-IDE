@@ -73,6 +73,14 @@ To launch Daemon IDE directly:
 cargo run --release
 ```
 
+Pass an optional directory to open it in the explorer; `.` opens the current
+terminal directory:
+
+```sh
+daemonide /path/to/project
+daemonide .
+```
+
 ## Build and installation
 
 The scripts are organized by host system in the `builds/` directory.
@@ -155,7 +163,6 @@ src/
 ├── main.rs                 Application entry point
 ├── eframe_app/             Native window, events, and eframe loop
 ├── egui_ui/                Interface, editor, explorer, and terminal
-├── file_manager.rs         File management
 └── gpu_renderer.rs         GPU management and detection
 
 plutonium-engine/           Editing and highlighting engine

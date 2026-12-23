@@ -2,6 +2,7 @@ use eframe::glow::HasContext;
 use eframe::{App, Frame, NativeOptions};
 use egui::ViewportCommand;
 use egui_ui;
+use std::path::PathBuf;
 
 pub struct WindowEvents;
 
@@ -28,15 +29,18 @@ pub struct DaemonIDEApp {
 }
 
 impl DaemonIDEApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, workspace_root: PathBuf) -> Self {
         if let Some(gl) = &cc.gl {
             Self::identify_gpu(gl);
         } else {
             println!("[GPU] OpenGL context unavailable");
         }
 
+        let mut ui_state = egui_ui::UiState::default();
+        ui_state.explorer.root = workspace_root;
+
         Self {
-            ui_state: egui_ui::UiState::default(),
+            ui_state,
         }
     }
 
@@ -61,8 +65,6 @@ impl App for DaemonIDEApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
-
-        // Closing the window (Alt+F4, system menu…) with unsaved files asks first.
         if ctx.input(|input| input.viewport().close_requested())
             && !self.ui_state.allow_quit
             && self.ui_state.editor.has_unsaved_changes()
@@ -81,7 +83,7 @@ impl App for DaemonIDEApp {
     }
 }
 
-pub fn create() -> eframe::Result<()> {
+pub fn create(workspace_root: PathBuf) -> eframe::Result<()> {
     let icon_image = image::load_from_memory(include_bytes!("../../../icons/icon.png"))
         .expect("failed to decode the embedded Daemon IDE icon")
         .into_rgba8();
@@ -111,6 +113,6 @@ pub fn create() -> eframe::Result<()> {
     eframe::run_native(
         "Daemon IDE",
         options,
-        Box::new(|cc| Ok(Box::new(DaemonIDEApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(DaemonIDEApp::new(cc, workspace_root)))),
     )
 }

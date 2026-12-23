@@ -18,9 +18,7 @@ pub struct UiState {
     pub show_explorer: bool,
     pub show_terminal: bool,
     pub about_open: bool,
-    /// Show the "unsaved files" confirmation before quitting.
     pub quit_prompt: bool,
-    /// Set once the user confirmed that the application may close.
     pub allow_quit: bool,
 }
 
@@ -102,8 +100,6 @@ fn handle_shortcuts(ctx: &egui::Context, on_event: &mut impl FnMut(&str)) {
     let cmd = Modifiers::COMMAND;
     let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
 
-    // Shortcuts that the text field would otherwise handle itself (undo, Ctrl+H = backspace…)
-    // are consumed. The most specific combination always comes first.
     let consumed: [(Modifiers, Key, &str); 14] = [
         (cmd_shift, Key::Z, "redo"),
         (cmd, Key::Y, "redo"),

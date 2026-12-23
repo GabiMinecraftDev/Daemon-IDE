@@ -97,30 +97,25 @@ impl EditorBuffer {
         self.transaction.is_none() && !self.redo_stack.is_empty()
     }
 
-    /// Cursor position (in chars) suggested by the last `undo` or `redo`.
     pub fn history_cursor(&self) -> Option<usize> {
         self.history_cursor
     }
 
-    /// Prevents the next edit from being merged into the previous undo step.
     pub fn break_undo_group(&mut self) {
         self.merge_barrier = true;
     }
 
-    /// Converts a char index into a zero-based `(line, column)` pair.
     pub fn line_col(&self, char_index: usize) -> (usize, usize) {
         let index = char_index.min(self.rope.len_chars());
         let line = self.rope.char_to_line(index);
         (line, index - self.rope.line_to_char(line))
     }
 
-    /// Char index of the first character of `line` (clamped to the last line).
     pub fn line_start(&self, line: usize) -> usize {
         self.rope
             .line_to_char(line.min(self.rope.len_lines().saturating_sub(1)))
     }
 
-    /// Number of chars on `line`, excluding the line break.
     pub fn line_len(&self, line: usize) -> usize {
         if line >= self.rope.len_lines() {
             return 0;
@@ -136,7 +131,6 @@ impl EditorBuffer {
         len
     }
 
-    /// Text between two char indices.
     pub fn slice_chars(&self, range: Range<usize>) -> String {
         let len = self.rope.len_chars();
         let start = range.start.min(len);
@@ -356,14 +350,12 @@ fn char_class(character: char) -> CharClass {
     }
 }
 
-/// Merges consecutive single-character typing or deletions into one undo step.
 fn try_merge(last: &mut EditOperation, next: &EditOperation) -> bool {
     let is_single = |text: &str| {
         let mut chars = text.chars();
         matches!((chars.next(), chars.next()), (Some(c), None) if c != '\n')
     };
 
-    // Typing: `a` then `b` right after it.
     if last.deleted.is_empty()
         && next.deleted.is_empty()
         && is_single(&next.inserted)
@@ -379,7 +371,6 @@ fn try_merge(last: &mut EditOperation, next: &EditOperation) -> bool {
         return false;
     }
 
-    // Backspace / Delete sequences.
     if last.inserted.is_empty()
         && next.inserted.is_empty()
         && is_single(&next.deleted)

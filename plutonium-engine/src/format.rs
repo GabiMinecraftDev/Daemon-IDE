@@ -1,10 +1,3 @@
-//! Automatic document formatting.
-//!
-//! * JSON is pretty-printed (key order preserved).
-//! * Rust goes through `rustfmt` when it is installed.
-//! * Brace based languages are re-indented with a string/comment aware scanner.
-//! * Every language gets trailing whitespace removed and a final newline.
-
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -53,8 +46,6 @@ fn is_brace_language(extension: &str) -> bool {
     )
 }
 
-/// Formats `text`. `extension` selects the strategy; the result always ends
-/// with a single newline when the input is not empty.
 pub fn format_text(
     text: &str,
     extension: Option<&str>,
@@ -112,8 +103,6 @@ fn run_rustfmt(text: &str) -> Option<String> {
     String::from_utf8(output.stdout).ok()
 }
 
-/// Removes trailing whitespace, normalizes the end of the file and keeps at
-/// most one blank line in a row at the very end.
 fn clean_whitespace(text: &str) -> String {
     if text.trim().is_empty() {
         return String::new();
@@ -131,7 +120,6 @@ fn clean_whitespace(text: &str) -> String {
     output
 }
 
-/// Lexical state carried from one line to the next while scanning.
 #[derive(Default)]
 struct ScanState {
     in_block_comment: bool,
@@ -295,8 +283,6 @@ fn scan_line(line: &str, state: &mut ScanState, extension: &str) -> LineScan {
     }
 }
 
-/// Re-indents brace based code. Lines that start inside a block comment,
-/// a template literal or a raw string are left untouched.
 fn reindent_braces(text: &str, config: &EditorConfig, extension: &str) -> String {
     let unit = if config.insert_spaces {
         " ".repeat(config.tab_size.max(1))
@@ -322,7 +308,6 @@ fn reindent_braces(text: &str, config: &EditorConfig, extension: &str) -> String
         if scan.starts_in_literal {
             output.push_str(line);
         } else if trimmed.is_empty() {
-            // blank line: handled by whitespace cleanup
         } else {
             let line_depth = depth.saturating_sub(scan.leading_closers);
             output.push_str(&unit.repeat(line_depth));
@@ -357,7 +342,7 @@ mod tests {
     #[test]
     fn braces_are_reindented_ignoring_strings_and_comments() {
         let source = "fn main() {\nlet a = \"{\";\n  if a {\n// }\nrun(1,\n2);\n   }\n}\n";
-        let expected = "fn main() {\n    let a = \"{\";\n    if a {\n        // }\n        run(1,\n            2);\n    }\n}\n";
+        let expected = "fn main() {\n    let a = \"{\";\n    if a {\n         }\n        run(1,\n            2);\n    }\n}\n";
         assert_eq!(
             reindent_braces(source, &config(), "js"),
             expected.replace("run(1,\n            2);", "run(1,\n            2);")

@@ -108,7 +108,6 @@ impl EditorState {
         self.close_document(self.active);
     }
 
-    /// Closes a tab without asking anything and keeps the active tab coherent.
     pub fn close_document(&mut self, index: usize) {
         if index >= self.documents.len() {
             return;

@@ -60,7 +60,10 @@ pub fn render(ui: &mut Ui, on_action: &mut impl FnMut(&str)) {
         ui,
         "Terminal",
         on_action,
-        &[("Clear Terminal", "", "clear_terminal", true)],
+        &[
+            ("Clear Terminal", "", "clear_terminal", true),
+            ("Toggle Terminal", "Ctrl+`", "toggle_terminal", true),
+        ],
     );
     menu(
         ui,

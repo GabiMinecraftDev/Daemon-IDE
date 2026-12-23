@@ -70,10 +70,6 @@ pub fn should_insert_pair(text: &str, cursor: usize, character: char) -> bool {
 
 const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
 
-/// Finds the bracket touching the cursor and its partner.
-///
-/// Both the character right after the cursor and the one right before it are
-/// considered, openers and closers alike. Returns the two char indices.
 pub fn find_bracket_match(text: &str, cursor: usize) -> Option<(usize, usize)> {
     let chars: Vec<char> = text.chars().collect();
     if cursor > chars.len() {
@@ -134,15 +130,10 @@ mod tests {
     #[test]
     fn matches_openers_and_closers_on_both_sides_of_the_cursor() {
         let text = "f(a[1], {b})";
-        // cursor right before '('
         assert_eq!(find_bracket_match(text, 1), Some((1, 11)));
-        // cursor right after ')'
         assert_eq!(find_bracket_match(text, 12), Some((11, 1)));
-        // cursor right after '(' → opener before the cursor
         assert_eq!(find_bracket_match(text, 2), Some((1, 11)));
-        // cursor between '}' and ')' → the bracket before the cursor wins
         assert_eq!(find_bracket_match(text, 11), Some((10, 8)));
-        // nested
         assert_eq!(find_bracket_match(text, 3), Some((3, 5)));
         assert_eq!(find_bracket_match(text, 0), None);
     }

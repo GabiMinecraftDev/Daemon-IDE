@@ -1,6 +1,3 @@
-//! Code minimap: a scaled-down overview of the document that also acts as a
-//! scroll bar.
-
 use crate::theme;
 use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use plutonium_engine::HighlightSegment;
@@ -10,10 +7,8 @@ const MAX_COLUMNS: usize = 120;
 const COLUMN_WIDTH: f32 = 0.7;
 const PADDING: f32 = 6.0;
 
-/// Colored runs of a line: `(start column, length, color)`.
 pub type MinimapLine = Vec<(u16, u16, Color32)>;
 
-/// Builds the minimap runs from syntax highlighting output.
 pub fn lines_from_highlight(highlighted: &[Vec<HighlightSegment>]) -> Vec<MinimapLine> {
     highlighted
         .iter()
@@ -56,7 +51,6 @@ pub struct MinimapView {
     pub active_line: Option<usize>,
 }
 
-/// Paints the minimap. Returns the scroll offset requested by a click or drag.
 pub fn show(
     ui: &mut Ui,
     size: Vec2,

@@ -1,6 +1,6 @@
 use crate::editor::EditorState;
 use crate::theme;
-use egui::{Align, CollapsingHeader, Layout, RichText, Stroke, Ui};
+use egui::{Align, Layout, RichText, Sense, Stroke, Ui};
 use std::borrow::Cow;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 pub struct ExplorerState {
     pub root: PathBuf,
     pub show_hidden: bool,
+    selected_directory: Option<PathBuf>,
     dialog: Option<ExplorerDialog>,
     clipboard: Option<ClipboardEntry>,
     error: Option<String>,
@@ -18,6 +19,7 @@ impl Default for ExplorerState {
         Self {
             root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             show_hidden: false,
+            selected_directory: None,
             dialog: None,
             clipboard: None,
             error: None,
@@ -50,6 +52,7 @@ enum ExplorerAction {
     Open(PathBuf),
     CreateFile(PathBuf),
     CreateDirectory(PathBuf),
+    MoveEntry(PathBuf, PathBuf),
     Rename(PathBuf),
     Delete(PathBuf),
     Copy(PathBuf),
@@ -78,6 +81,12 @@ pub fn render(ui: &mut Ui, state: &mut ExplorerState, editor: &mut EditorState) 
                     ui.set_min_height(panel_height);
                     ui.vertical(|ui| {
                         let mut actions = Vec::new();
+                        let selected_directory = state
+                            .selected_directory
+                            .as_ref()
+                            .filter(|path| path.is_dir())
+                            .unwrap_or(&state.root)
+                            .clone();
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new("EXPLORER")
@@ -97,11 +106,14 @@ pub fn render(ui: &mut Ui, state: &mut ExplorerState, editor: &mut EditorState) 
                                     actions.push(ExplorerAction::OpenWorkspace);
                                 }
                                 if ui.small_button("＋").on_hover_text("New folder").clicked() {
-                                    actions
-                                        .push(ExplorerAction::CreateDirectory(state.root.clone()));
+                                    actions.push(ExplorerAction::CreateDirectory(
+                                        selected_directory.clone(),
+                                    ));
                                 }
                                 if ui.small_button("＋").on_hover_text("New file").clicked() {
-                                    actions.push(ExplorerAction::CreateFile(state.root.clone()));
+                                    actions.push(ExplorerAction::CreateFile(
+                                        selected_directory.clone(),
+                                    ));
                                 }
                             });
                         });
@@ -111,37 +123,54 @@ pub fn render(ui: &mut Ui, state: &mut ExplorerState, editor: &mut EditorState) 
                             .file_name()
                             .and_then(|name| name.to_str())
                             .unwrap_or("WORKSPACE");
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(root_name)
-                                    .strong()
-                                    .size(11.5)
-                                    .color(theme::TEXT),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.menu_button("⋯", |ui| {
-                                    if ui.button("New file").clicked() {
-                                        actions
-                                            .push(ExplorerAction::CreateFile(state.root.clone()));
-                                        ui.close();
-                                    }
-                                    if ui.button("New folder").clicked() {
-                                        actions.push(ExplorerAction::CreateDirectory(
-                                            state.root.clone(),
-                                        ));
-                                        ui.close();
-                                    }
-                                    if ui.button("Paste").clicked() {
-                                        actions.push(ExplorerAction::Paste(state.root.clone()));
-                                        ui.close();
-                                    }
-                                    if ui.button("Open workspace folder…").clicked() {
-                                        actions.push(ExplorerAction::OpenWorkspace);
-                                        ui.close();
-                                    }
+                        let root_response = ui
+                            .horizontal(|ui| {
+                                let response = ui.selectable_label(
+                                    state.selected_directory.as_deref()
+                                        == Some(state.root.as_path()),
+                                    RichText::new(root_name)
+                                        .strong()
+                                        .size(11.5)
+                                        .color(theme::TEXT),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.menu_button("⋯", |ui| {
+                                        if ui.button("New file").clicked() {
+                                            actions.push(ExplorerAction::CreateFile(
+                                                state.root.clone(),
+                                            ));
+                                            ui.close();
+                                        }
+                                        if ui.button("New folder").clicked() {
+                                            actions.push(ExplorerAction::CreateDirectory(
+                                                state.root.clone(),
+                                            ));
+                                            ui.close();
+                                        }
+                                        if ui.button("Paste").clicked() {
+                                            actions.push(ExplorerAction::Paste(state.root.clone()));
+                                            ui.close();
+                                        }
+                                        if ui.button("Open workspace folder…").clicked() {
+                                            actions.push(ExplorerAction::OpenWorkspace);
+                                            ui.close();
+                                        }
+                                    });
                                 });
-                            });
-                        });
+                                response
+                            })
+                            .inner;
+                        if root_response.clicked() {
+                            state.selected_directory = Some(state.root.clone());
+                        }
+                        if let Some(source) = root_response.dnd_release_payload::<PathBuf>() {
+                            if source.parent() != Some(state.root.as_path()) {
+                                actions.push(ExplorerAction::MoveEntry(
+                                    (*source).clone(),
+                                    state.root.clone(),
+                                ));
+                            }
+                        }
                         if let Some(error) = state.error.clone() {
                             let dismiss = ui
                                 .horizontal(|ui| {
@@ -169,9 +198,15 @@ pub fn render(ui: &mut Ui, state: &mut ExplorerState, editor: &mut EditorState) 
                                             ui,
                                             &state.root,
                                             state.show_hidden,
+                                            &mut state.selected_directory,
                                             editor,
                                             &mut actions,
                                         );
+                                        let blank_area = ui
+                                            .allocate_response(ui.available_size(), Sense::click());
+                                        if blank_area.clicked() {
+                                            state.selected_directory = None;
+                                        }
                                     });
                             },
                         );
@@ -199,6 +234,7 @@ fn render_directory(
     ui: &mut Ui,
     path: &Path,
     show_hidden: bool,
+    selected_directory: &mut Option<PathBuf>,
     editor: &mut EditorState,
     actions: &mut Vec<ExplorerAction>,
 ) {
@@ -221,12 +257,65 @@ fn render_directory(
         let entry_path = entry.path();
         let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
         if is_dir {
-            let response = CollapsingHeader::new(format!("📁  {name}"))
-                .id_salt(entry_path.clone())
+            let id = ui.make_persistent_id(&entry_path);
+            let mut collapsing = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                false,
+            );
+            let selected = selected_directory.as_deref() == Some(entry_path.as_path());
+            let header = egui::Frame::new()
+                .fill(if selected {
+                    theme::ACCENT_SOFT
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
                 .show(ui, |ui| {
-                    render_directory(ui, &entry_path, show_hidden, editor, actions)
+                    ui.horizontal(|ui| {
+                        collapsing
+                            .show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                        ui.add_sized(
+                            [ui.available_width(), ui.spacing().interact_size.y],
+                            egui::Label::new(format!("📁  {name}"))
+                                .halign(egui::Align::Min)
+                                .sense(Sense::click_and_drag()),
+                        )
+                    })
                 });
-            response.header_response.context_menu(|ui| {
+            let header_response = header.inner.response;
+            let label_response = header.inner.inner;
+
+            if label_response.clicked() {
+                collapsing.toggle(ui);
+                *selected_directory = Some(entry_path.clone());
+            }
+            if ui.input(|input| input.modifiers.ctrl) && label_response.drag_started() {
+                egui::DragAndDrop::set_payload(ui.ctx(), entry_path.clone());
+            }
+
+            if let Some(source) = header_response.dnd_release_payload::<PathBuf>() {
+                if source.as_path() != entry_path.as_path()
+                    && source.parent() != Some(entry_path.as_path())
+                {
+                    actions.push(ExplorerAction::MoveEntry(
+                        (*source).clone(),
+                        entry_path.clone(),
+                    ));
+                }
+            }
+
+            collapsing.show_body_indented(&header_response, ui, |ui| {
+                render_directory(
+                    ui,
+                    &entry_path,
+                    show_hidden,
+                    selected_directory,
+                    editor,
+                    actions,
+                );
+            });
+
+            header_response.context_menu(|ui| {
                 if ui.button("New file").clicked() {
                     actions.push(ExplorerAction::CreateFile(entry_path.clone()));
                     ui.close();
@@ -259,10 +348,19 @@ fn render_directory(
             });
         } else {
             let (icon, color) = file_icon(&name);
-            let response =
-                ui.selectable_label(false, RichText::new(format!("{icon}  {name}")).color(color));
+            let response = ui.add_sized(
+                [ui.available_width(), ui.spacing().interact_size.y],
+                egui::Label::new(
+                    RichText::new(format!("{icon}  {name}")).color(color)
+                )
+                .halign(egui::Align::Min)
+                .sense(Sense::click_and_drag())
+            );
             if response.clicked() {
                 actions.push(ExplorerAction::Open(entry_path.clone()));
+            }
+            if ui.input(|input| input.modifiers.ctrl) && response.drag_started() {
+                egui::DragAndDrop::set_payload(ui.ctx(), entry_path.clone());
             }
             response.context_menu(|ui| {
                 if ui.button("Open").clicked() {
@@ -304,6 +402,20 @@ fn apply_action(action: ExplorerAction, state: &mut ExplorerState, editor: &mut 
                 String::new(),
             ));
         }
+        ExplorerAction::MoveEntry(source, destination) => {
+            match move_entry(&source, &destination, editor) {
+                Ok(target) => {
+                    if let Some(relative) = state
+                        .selected_directory
+                        .as_deref()
+                        .and_then(|selected| selected.strip_prefix(&source).ok())
+                    {
+                        state.selected_directory = Some(target.join(relative));
+                    }
+                }
+                Err(error) => state.error = Some(format!("Move failed: {error}")),
+            }
+        }
         ExplorerAction::Rename(path) => {
             let name = path
                 .file_name()
@@ -337,6 +449,7 @@ fn apply_action(action: ExplorerAction, state: &mut ExplorerState, editor: &mut 
         ExplorerAction::OpenWorkspace => {
             if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                 state.root = folder;
+                state.selected_directory = None;
             }
         }
     }
@@ -464,6 +577,37 @@ fn paste_entry(entry: &ClipboardEntry, destination: &Path) -> io::Result<()> {
     } else {
         copy_entry(&entry.path, &target)
     }
+}
+
+fn move_entry(source: &Path, destination: &Path, editor: &mut EditorState) -> io::Result<PathBuf> {
+    let source_metadata = std::fs::symlink_metadata(source)?;
+    let is_directory = source_metadata.is_dir();
+    if !is_directory && !source_metadata.is_file() && !source_metadata.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "only files and folders can be moved by dragging",
+        ));
+    }
+
+    if is_directory {
+        let source_root = source.canonicalize()?;
+        let destination_root = destination.canonicalize()?;
+        if destination_root.starts_with(&source_root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cannot move a folder into itself",
+            ));
+        }
+    }
+
+    let file_name = source
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "source has no file name"))?;
+    let target = destination.join(file_name);
+    ensure_destination_absent(&target)?;
+    std::fs::rename(source, &target)?;
+    update_open_paths(editor, source, &target);
+    Ok(target)
 }
 
 fn copy_entry(source: &Path, destination: &Path) -> io::Result<()> {

@@ -1,5 +1,3 @@
-//! Find / replace bar shown above the editor (Ctrl+F, Ctrl+H).
-
 use crate::theme;
 use egui::{Color32, Key, Margin, RichText, Stroke, TextEdit, Ui};
 use plutonium_engine::SearchOptions;
@@ -15,7 +13,6 @@ pub struct SearchState {
     pub focus_query: bool,
     pub matches: Vec<Range<usize>>,
     pub error: Option<String>,
-    /// Index into `matches` of the match that is currently selected.
     pub current: Option<usize>,
     pub(crate) key: Option<SearchKey>,
 }
@@ -49,7 +46,6 @@ impl Default for SearchState {
 pub enum FindAction {
     Next,
     Previous,
-    /// The query text changed: jump to the first match from the caret.
     QueryChanged,
     Replace,
     ReplaceAll,
@@ -66,7 +62,7 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
             ui.horizontal(|ui| {
-                let query_id = egui::Id::new("find-query");
+                let query_id = egui::Id::unique("find-query");
                 let response = ui.add(
                     TextEdit::singleline(&mut search.query)
                         .id(query_id)
@@ -138,7 +134,7 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
                 ui.horizontal(|ui| {
                     let response = ui.add(
                         TextEdit::singleline(&mut search.replacement)
-                            .id(egui::Id::new("find-replacement"))
+                            .id(egui::Id::unique("find-replacement"))
                             .hint_text("Replace with (use $1 for groups in regex mode)")
                             .desired_width(240.0),
                     );
@@ -166,8 +162,8 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
 
             if ui.input(|input| input.key_pressed(Key::Escape))
                 && ui.ctx().memory(|memory| {
-                    memory.has_focus(egui::Id::new("find-query"))
-                        || memory.has_focus(egui::Id::new("find-replacement"))
+                    memory.has_focus(egui::Id::unique("find-query"))
+                        || memory.has_focus(egui::Id::unique("find-replacement"))
                 })
             {
                 actions.push(FindAction::Close);

@@ -1,5 +1,5 @@
-use std::fs;
-use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::{fs, path::Path};
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
@@ -340,6 +340,7 @@ fn detect_windows_gpu() -> Option<GpuInfo> {
     parse_windows_gpu_inventory(&String::from_utf8_lossy(&output.stdout))
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn parse_windows_gpu_inventory(inventory: &str) -> Option<GpuInfo> {
     let mut gpus: Vec<_> = inventory
         .lines()
