@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use crate::EditorBuffer;
 
@@ -15,6 +16,7 @@ pub struct Document {
     pub dirty: bool,
     pub read_only: bool,
     pub folded_lines: BTreeSet<usize>,
+    pub modified_at: Option<SystemTime>,
 }
 
 impl Document {
@@ -27,6 +29,7 @@ impl Document {
             dirty: false,
             read_only: false,
             folded_lines: BTreeSet::new(),
+            modified_at: None,
         }
     }
 }

@@ -29,7 +29,12 @@ pub fn render(ui: &mut Ui, on_action: &mut impl FnMut(&str)) {
             ("Go to Line…", "Ctrl+G", "go_to_line", true),
             ("-", "", "", false),
             ("Format Document", "Shift+Alt+F", "format_document", true),
-            ("Toggle Read-Only Mode", "Ctrl+Shift+R", "toggle_read_only", true),
+            (
+                "Toggle Read-Only Mode",
+                "Ctrl+Shift+R",
+                "toggle_read_only",
+                true,
+            ),
         ],
     );
     menu(
@@ -38,8 +43,18 @@ pub fn render(ui: &mut Ui, on_action: &mut impl FnMut(&str)) {
         on_action,
         &[
             ("Select All", "Ctrl+A", "select_all", true),
-            ("Select Next Occurrence", "Ctrl+D", "select_next_occurrence", true),
-            ("Select All Occurrences", "Ctrl+Shift+L", "select_all_occurrences", true),
+            (
+                "Select Next Occurrence",
+                "Ctrl+D",
+                "select_next_occurrence",
+                true,
+            ),
+            (
+                "Select All Occurrences",
+                "Ctrl+Shift+L",
+                "select_all_occurrences",
+                true,
+            ),
         ],
     );
     menu(
@@ -54,6 +69,7 @@ pub fn render(ui: &mut Ui, on_action: &mut impl FnMut(&str)) {
             ("Toggle Fold at Cursor", "Ctrl+Shift+F", "toggle_fold", true),
             ("Fold All", "", "fold_all", true),
             ("Unfold All", "", "unfold_all", true),
+            ("Settings", "Ctrl+,", "open_settings", true),
         ],
     );
     menu(
@@ -79,7 +95,7 @@ fn menu(
     on_action: &mut impl FnMut(&str),
     items: &[(&str, &str, &str, bool)],
 ) {
-    ui.menu_button(RichText::new(title).color(theme::TEXT_MUTED), |ui| {
+    ui.menu_button(RichText::new(title).color(theme::text_muted()), |ui| {
         ui.set_min_width(210.0);
         for (label, shortcut, action, enabled) in items {
             if *label == "-" {
@@ -90,7 +106,7 @@ fn menu(
                 let response = ui.add_enabled(*enabled, egui::Button::new(*label).frame(false));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if !shortcut.is_empty() {
-                        ui.label(RichText::new(*shortcut).small().color(theme::TEXT_MUTED));
+                        ui.label(RichText::new(*shortcut).small().color(theme::text_muted()));
                     }
                 });
                 response.clicked()
@@ -108,7 +124,7 @@ pub fn show_about(ctx: &Context, open: &mut bool) {
         .open(open)
         .resizable(false)
         .show(ctx, |ui| {
-            ui.heading(RichText::new("◈ Daemon IDE").color(theme::ACCENT));
+            ui.heading(RichText::new("◈ Daemon IDE").color(theme::accent()));
             ui.label("A native Rust editor powered by egui.");
             ui.add_space(6.0);
             ui.label(

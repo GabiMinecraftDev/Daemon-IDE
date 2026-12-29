@@ -4,6 +4,7 @@ pub mod explorer;
 pub mod find_panel;
 pub mod menus;
 pub mod minimap;
+pub mod settings;
 pub mod terminal;
 pub mod theme;
 pub mod toolbar;
@@ -20,6 +21,8 @@ pub struct UiState {
     pub about_open: bool,
     pub quit_prompt: bool,
     pub allow_quit: bool,
+    pub settings_open: bool,
+    pub settings: settings::SettingsState,
 }
 
 impl Default for UiState {
@@ -33,12 +36,14 @@ impl Default for UiState {
             about_open: false,
             quit_prompt: false,
             allow_quit: false,
+            settings_open: false,
+            settings: settings::SettingsState::default(),
         }
     }
 }
 
 pub fn render_ui(ui: &mut Ui, state: &mut UiState, mut on_event: impl FnMut(&str)) {
-    theme::apply(ui.ctx());
+    theme::apply_theme(ui.ctx(), state.settings.theme_preference());
     render(ui, state, &mut on_event);
 }
 
@@ -61,7 +66,7 @@ pub fn render(ui: &mut Ui, state: &mut UiState, on_event: &mut impl FnMut(&str))
                 ui.allocate_ui_with_layout(
                     Vec2::new(ui.available_width(), terminal_height),
                     Layout::top_down(Align::Min),
-                    |ui| terminal::render(ui, &mut state.terminal),
+                    |ui| terminal::render(ui, &mut state.terminal, &state.explorer.root),
                 );
             }
 
@@ -92,6 +97,11 @@ pub fn render(ui: &mut Ui, state: &mut UiState, on_event: &mut impl FnMut(&str))
         });
     });
     menus::show_about(&ctx, &mut state.about_open);
+    settings::SettingsState::show_settings(&mut state.settings, &ctx, &mut state.settings_open);
+    state.settings.apply_to_editor(&mut state.editor);
+    if state.settings.auto_save_enabled() {
+        let _ = state.editor.auto_save_dirty();
+    }
     dialogs::show(&ctx, state);
 }
 
@@ -137,6 +147,10 @@ fn handle_shortcuts(ctx: &egui::Context, on_event: &mut impl FnMut(&str)) {
             (command && input.key_pressed(egui::Key::W), "close_tab"),
             (command && input.key_pressed(egui::Key::A), "select_all"),
             (
+                command && input.key_pressed(egui::Key::Comma),
+                "open_settings",
+            ),
+            (
                 command && input.key_pressed(egui::Key::Backtick),
                 "toggle_terminal",
             ),
@@ -153,20 +167,21 @@ fn render_status_bar(ui: &mut Ui, state: &UiState, on_event: &mut impl FnMut(&st
     let document = state.editor.documents.get(state.editor.active);
     let cursor = state.editor.cursor_info();
     egui::Frame::new()
-        .fill(theme::ACCENT_SOFT)
+        .fill(theme::accent_soft())
         .inner_margin(egui::Margin::symmetric(8, 3))
-        .stroke(Stroke::new(1.0, theme::BORDER_SOFT))
+        .stroke(Stroke::new(1.0, theme::border_soft()))
         .show(ui, |ui| {
             ui.set_height(22.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("⑂ main").small().color(theme::TEXT));
-                if let Some(notice) = state.editor.notice() {
-                    ui.label(RichText::new(notice).small().color(theme::TEXT));
+                if state.settings.notifications_enabled()
+                    && let Some(notice) = state.editor.notice()
+                {
+                    ui.label(RichText::new(notice).small().color(theme::text()));
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(500));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new("UTF-8").small().color(theme::TEXT_MUTED));
+                    ui.label(RichText::new("UTF-8").small().color(theme::text_muted()));
                     let Some(doc) = document else {
                         return;
                     };
@@ -179,7 +194,7 @@ fn render_status_bar(ui: &mut Ui, state: &UiState, on_event: &mut impl FnMut(&st
                     } else {
                         format!("Ln {}, Col {}", cursor.line, cursor.column)
                     };
-                    ui.label(RichText::new(position).small().color(theme::TEXT_MUTED));
+                    ui.label(RichText::new(position).small().color(theme::text_muted()));
                     ui.label(
                         RichText::new(format!(
                             "{} lines · {} chars",
@@ -187,13 +202,13 @@ fn render_status_bar(ui: &mut Ui, state: &UiState, on_event: &mut impl FnMut(&st
                             doc.buffer.char_count()
                         ))
                         .small()
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                     );
 
                     let (label, color) = if doc.read_only {
-                        ("READ ONLY", theme::TEXT)
+                        ("READ ONLY", theme::text())
                     } else {
-                        ("Read-only: off", theme::TEXT_MUTED)
+                        ("Read-only: off", theme::text_muted())
                     };
                     if ui
                         .add(
@@ -209,7 +224,7 @@ fn render_status_bar(ui: &mut Ui, state: &UiState, on_event: &mut impl FnMut(&st
                         RichText::new(doc.title.as_str())
                             .small()
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text()),
                     );
                 });
             });
@@ -225,4 +240,3 @@ mod tests {
         assert!(!UiState::default().show_terminal);
     }
 }
-

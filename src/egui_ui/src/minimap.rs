@@ -36,7 +36,11 @@ pub fn lines_from_highlight(highlighted: &[Vec<HighlightSegment>]) -> Vec<Minima
                     column += if character == '\t' { 4 } else { 1 };
                 }
                 if let Some(start) = run_start.take() {
-                    runs.push((start as u16, (column.min(MAX_COLUMNS) - start) as u16, color));
+                    runs.push((
+                        start as u16,
+                        (column.min(MAX_COLUMNS) - start) as u16,
+                        color,
+                    ));
                 }
             }
             runs
@@ -60,10 +64,10 @@ pub fn show(
 ) -> Option<f32> {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::ZERO, theme::PANEL);
+    painter.rect_filled(rect, CornerRadius::ZERO, theme::panel());
     painter.line_segment(
         [rect.left_top(), rect.left_bottom()],
-        Stroke::new(1.0, theme::BORDER_SOFT),
+        Stroke::new(1.0, theme::border_soft()),
     );
 
     let total_lines = total_lines.max(1);
@@ -90,9 +94,12 @@ pub fn show(
     if let Some(line) = view.active_line {
         let y = rect.top() + line as f32 * line_height;
         painter.rect_filled(
-            Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), run_height.max(2.0))),
+            Rect::from_min_size(
+                pos2(rect.left(), y),
+                vec2(rect.width(), run_height.max(2.0)),
+            ),
             CornerRadius::ZERO,
-            theme::ACCENT.gamma_multiply(0.45),
+            theme::accent().gamma_multiply(0.45),
         );
     }
 
@@ -157,6 +164,9 @@ mod tests {
     fn very_long_lines_are_truncated() {
         let long = "x".repeat(500);
         let lines = lines_from_highlight(&[vec![segment(&long, [9, 9, 9])]]);
-        assert_eq!(lines[0], vec![(0, MAX_COLUMNS as u16, Color32::from_rgb(9, 9, 9))]);
+        assert_eq!(
+            lines[0],
+            vec![(0, MAX_COLUMNS as u16, Color32::from_rgb(9, 9, 9))]
+        );
     }
 }

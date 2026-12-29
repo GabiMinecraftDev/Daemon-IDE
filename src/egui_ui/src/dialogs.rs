@@ -49,7 +49,9 @@ fn show_close_tab(ctx: &Context, editor: &mut editor::EditorState) {
         ui.set_width(380.0);
         ui.heading("Unsaved changes");
         ui.add_space(6.0);
-        ui.label(format!("Do you want to save the changes you made to “{title}”?"));
+        ui.label(format!(
+            "Do you want to save the changes you made to “{title}”?"
+        ));
         ui.label(
             RichText::new("Your changes will be lost if you don't save them.")
                 .small()
@@ -149,9 +151,11 @@ fn show_go_to_line(ctx: &Context, editor: &mut editor::EditorState) {
         ui.set_width(320.0);
         ui.heading("Go to line");
         ui.label(
-            RichText::new(format!("Line number (1–{total_lines}), optionally line:column"))
-                .small()
-                .weak(),
+            RichText::new(format!(
+                "Line number (1–{total_lines}), optionally line:column"
+            ))
+            .small()
+            .weak(),
         );
         ui.add_space(6.0);
         let response = ui.add(

@@ -3,9 +3,9 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use egui::{Color32, Margin, RichText, Stroke, TextEdit, Ui};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
-
 
 const CURSOR_POSITION_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_POSITION_REPLY: &[u8] = b"\x1b[1;1R";
@@ -46,7 +46,7 @@ impl TerminalState {
         self.output.clear();
     }
 
-    fn start_shell(&mut self) {
+    fn start_shell(&mut self, workspace_root: &Path) {
         if self.started {
             return;
         }
@@ -69,7 +69,7 @@ impl TerminalState {
         #[cfg(not(windows))]
         let mut cmd =
             CommandBuilder::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
-        cmd.cwd(std::env::current_dir().unwrap_or_default());
+        cmd.cwd(workspace_root);
         let child = match pair.slave.spawn_command(cmd) {
             Ok(c) => c,
             Err(e) => {
@@ -151,18 +151,22 @@ impl TerminalState {
     }
 }
 
-pub fn render(ui: &mut Ui, state: &mut TerminalState) {
-    state.start_shell();
+pub fn render(ui: &mut Ui, state: &mut TerminalState, workspace_root: &Path) {
+    state.start_shell(workspace_root);
     while let Ok(s) = state.rx.try_recv() {
         state.output.push_str(&state.output_filter.push(&s));
         if state.output.len() > 70_000 {
-            state.output.drain(..10_000);
+            let mut cut = 10_000;
+            while !state.output.is_char_boundary(cut) {
+                cut += 1;
+            }
+            state.output.drain(..cut);
         }
     }
     egui::Frame::new()
-        .fill(theme::EDITOR)
+        .fill(theme::editor())
         .inner_margin(Margin::symmetric(10, 7))
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .stroke(Stroke::new(1.0, theme::border()))
         .show(ui, |ui| {
             ui.set_min_height(ui.available_height());
             ui.vertical(|ui| {
@@ -171,13 +175,13 @@ pub fn render(ui: &mut Ui, state: &mut TerminalState) {
                         RichText::new("TERMINAL")
                             .strong()
                             .size(10.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.add_space(5.0);
                     ui.label(
                         RichText::new("SYSTEM SHELL")
                             .small()
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("Clear").clicked() {
@@ -203,13 +207,13 @@ pub fn render(ui: &mut Ui, state: &mut TerminalState) {
                                     RichText::new(&state.output)
                                         .monospace()
                                         .size(12.0)
-                                        .color(theme::TEXT),
+                                        .color(theme::text()),
                                 );
                             });
                     },
                 );
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("›").color(theme::ACCENT).strong());
+                    ui.label(RichText::new("›").color(theme::accent()).strong());
                     let response = ui.add(
                         TextEdit::singleline(&mut state.command)
                             .font(egui::TextStyle::Monospace)

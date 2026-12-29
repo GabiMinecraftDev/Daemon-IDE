@@ -77,7 +77,7 @@ impl UiEventHandler {
             "search" => UiEvent::OpenSearch,
             "git" => UiEvent::OpenGit,
             "extensions" => UiEvent::OpenExtensions,
-            "settings" => UiEvent::OpenSettings,
+            "settings" | "open_settings" => UiEvent::OpenSettings,
             "accounts" => UiEvent::OpenAccounts,
 
             "minimize" => UiEvent::MinimizeWindow,
@@ -97,12 +97,12 @@ impl UiEventHandler {
             UiEvent::OpenFile => state.editor.open_file_dialog(),
             UiEvent::SaveFile => {
                 if let Err(error) = state.editor.save_active() {
-                    eprintln!("[EDITOR] Could not save file: {error}");
+                    state.editor.notify_save_error(&error);
                 }
             }
             UiEvent::SaveFileAs => {
                 if let Err(error) = state.editor.save_active_as() {
-                    eprintln!("[EDITOR] Could not save file: {error}");
+                    state.editor.notify_save_error(&error);
                 }
             }
             UiEvent::CloseTab => state.editor.close_active(),
@@ -116,7 +116,7 @@ impl UiEventHandler {
             UiEvent::GoToLine => state.editor.open_go_to_line(),
             UiEvent::FormatDocument => state.editor.format_document(),
             UiEvent::ToggleReadOnly => state.editor.toggle_read_only(),
-            UiEvent::ToggleMinimap => state.editor.toggle_minimap(),
+            UiEvent::ToggleMinimap => state.settings.toggle_minimap(),
             UiEvent::SelectNextOccurrence => state.editor.select_next_occurrence(),
             UiEvent::SelectAllOccurrences => state.editor.select_all_occurrences(),
             UiEvent::ToggleFold => state.editor.toggle_fold_at_cursor(),
@@ -130,7 +130,7 @@ impl UiEventHandler {
             UiEvent::OpenSearch => println!("[ACTIVITY] Search"),
             UiEvent::OpenGit => println!("[ACTIVITY] Source Control"),
             UiEvent::OpenExtensions => println!("[ACTIVITY] Extensions"),
-            UiEvent::OpenSettings => println!("[ACTIVITY] Settings"),
+            UiEvent::OpenSettings => state.settings_open = true,
             UiEvent::OpenAccounts => println!("[ACTIVITY] Accounts"),
 
             UiEvent::MinimizeWindow => WindowEvents::minimize_window(ctx),

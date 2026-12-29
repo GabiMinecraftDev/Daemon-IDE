@@ -140,7 +140,10 @@ fn scan_line(line: &str, state: &mut ScanState, extension: &str) -> LineScan {
         state.in_block_comment || state.in_backtick || state.in_raw_string.is_some();
     let rust = extension == "rs";
     let hash_comments = false;
-    let backtick = matches!(extension, "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "go");
+    let backtick = matches!(
+        extension,
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "go"
+    );
 
     let mut opens = 0;
     let mut closes = 0;
@@ -173,7 +176,12 @@ fn scan_line(line: &str, state: &mut ScanState, extension: &str) -> LineScan {
         }
         if let Some(hashes) = state.in_raw_string {
             if character == '"'
-                && chars[index + 1..].iter().take(hashes).filter(|c| **c == '#').count() == hashes
+                && chars[index + 1..]
+                    .iter()
+                    .take(hashes)
+                    .filter(|c| **c == '#')
+                    .count()
+                    == hashes
             {
                 state.in_raw_string = None;
                 index += 1 + hashes;
@@ -192,7 +200,12 @@ fn scan_line(line: &str, state: &mut ScanState, extension: &str) -> LineScan {
             index += 2;
             continue;
         }
-        if rust && character == 'r' && !chars.get(index.wrapping_sub(1)).is_some_and(|c| c.is_alphanumeric() || *c == '_') {
+        if rust
+            && character == 'r'
+            && !chars
+                .get(index.wrapping_sub(1))
+                .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+        {
             let hashes = chars[index + 1..].iter().take_while(|c| **c == '#').count();
             if chars.get(index + 1 + hashes) == Some(&'"') {
                 state.in_raw_string = Some(hashes);
@@ -330,8 +343,12 @@ mod tests {
 
     #[test]
     fn json_is_pretty_printed_without_reordering_keys() {
-        let formatted = format_text(r#"{"b":1,"a":[1,2],"c":{"x":null}}"#, Some("json"), &config())
-            .unwrap();
+        let formatted = format_text(
+            r#"{"b":1,"a":[1,2],"c":{"x":null}}"#,
+            Some("json"),
+            &config(),
+        )
+        .unwrap();
         assert_eq!(
             formatted,
             "{\n    \"b\": 1,\n    \"a\": [\n        1,\n        2\n    ],\n    \"c\": {\n        \"x\": null\n    }\n}\n"
@@ -342,11 +359,8 @@ mod tests {
     #[test]
     fn braces_are_reindented_ignoring_strings_and_comments() {
         let source = "fn main() {\nlet a = \"{\";\n  if a {\n// }\nrun(1,\n2);\n   }\n}\n";
-        let expected = "fn main() {\n    let a = \"{\";\n    if a {\n         }\n        run(1,\n            2);\n    }\n}\n";
-        assert_eq!(
-            reindent_braces(source, &config(), "js"),
-            expected.replace("run(1,\n            2);", "run(1,\n            2);")
-        );
+        let expected = "fn main() {\n    let a = \"{\";\n    if a {\n        // }\n        run(1,\n            2);\n    }\n}\n";
+        assert_eq!(reindent_braces(source, &config(), "js"), expected);
     }
 
     #[test]
@@ -365,7 +379,8 @@ mod tests {
 
     #[test]
     fn indentation_languages_only_get_whitespace_cleanup() {
-        let formatted = format_text("def f():  \n    return 1\n\n\n", Some("py"), &config()).unwrap();
+        let formatted =
+            format_text("def f():  \n    return 1\n\n\n", Some("py"), &config()).unwrap();
         assert_eq!(formatted, "def f():\n    return 1\n");
         assert_eq!(format_text("  \n", Some("py"), &config()).unwrap(), "");
         assert_eq!(
@@ -380,9 +395,6 @@ mod tests {
             insert_spaces: false,
             ..EditorConfig::default()
         };
-        assert_eq!(
-            reindent_braces("a {\nb\n}\n", &tabs, "js"),
-            "a {\n\tb\n}\n"
-        );
+        assert_eq!(reindent_braces("a {\nb\n}\n", &tabs, "js"), "a {\n\tb\n}\n");
     }
 }

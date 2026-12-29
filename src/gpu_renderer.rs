@@ -39,21 +39,19 @@ pub struct GpuPowerManager {
 }
 
 impl GpuPowerManager {
-    pub fn new() -> Self {
+    pub fn new(user_preference: egui_ui::settings::GpuPreference) -> Self {
         let power = detect_power_source();
 
         let dedicated_gpu = detect_dedicated_gpu();
 
-        let preference = match power {
-            PowerSource::Battery => GpuPreference::PowerSaving,
-            PowerSource::AC => {
-                if dedicated_gpu.is_some() {
-                    GpuPreference::HighPerformance
-                } else {
-                    GpuPreference::PowerSaving
-                }
-            }
-            PowerSource::Unknown => GpuPreference::PowerSaving,
+        let preference = match user_preference {
+            egui_ui::settings::GpuPreference::Automatic => match power {
+                PowerSource::Battery => GpuPreference::PowerSaving,
+                PowerSource::AC if dedicated_gpu.is_some() => GpuPreference::HighPerformance,
+                PowerSource::AC | PowerSource::Unknown => GpuPreference::PowerSaving,
+            },
+            egui_ui::settings::GpuPreference::PowerSaving => GpuPreference::PowerSaving,
+            egui_ui::settings::GpuPreference::HighPerformance => GpuPreference::HighPerformance,
         };
 
         Self {

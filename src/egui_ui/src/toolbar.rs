@@ -3,9 +3,9 @@ use egui::{Align, Color32, Layout, RichText, Stroke, Ui, Vec2};
 
 pub fn render(ui: &mut Ui, on_event: &mut impl FnMut(&str)) {
     egui::Frame::new()
-        .fill(theme::PANEL)
+        .fill(theme::panel())
         .inner_margin(egui::Margin::symmetric(10, 0))
-        .stroke(Stroke::new(1.0, theme::BORDER_SOFT))
+        .stroke(Stroke::new(1.0, theme::border_soft()))
         .show(ui, |ui| {
             ui.set_height(38.0);
             ui.horizontal(|ui| {
@@ -18,14 +18,14 @@ pub fn render(ui: &mut Ui, on_event: &mut impl FnMut(&str)) {
                         ("—", "minimize"),
                     ] {
                         let fill = if label == "×" {
-                            theme::PANEL
+                            theme::panel()
                         } else {
                             Color32::TRANSPARENT
                         };
                         if ui
                             .add(
                                 egui::Button::new(
-                                    RichText::new(label).size(13.0).color(theme::TEXT_MUTED),
+                                    RichText::new(label).size(13.0).color(theme::text_muted()),
                                 )
                                 .fill(fill)
                                 .stroke(Stroke::NONE)

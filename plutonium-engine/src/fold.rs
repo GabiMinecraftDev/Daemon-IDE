@@ -34,7 +34,10 @@ fn lexical_rules(extension: &str) -> Lexical {
             Some("//")
         },
         block_comment: !hash_comment,
-        backtick: matches!(extension, "js" | "jsx" | "ts" | "tsx" | "go" | "mjs" | "cjs"),
+        backtick: matches!(
+            extension,
+            "js" | "jsx" | "ts" | "tsx" | "go" | "mjs" | "cjs"
+        ),
         triple_quotes: matches!(extension, "py" | "pyi"),
         rust_char_literals: extension == "rs",
     }
@@ -156,7 +159,10 @@ fn bracket_regions(text: &str, rules: &Lexical) -> Vec<FoldRegion> {
                         ']' => '[',
                         _ => '{',
                     };
-                    let matching = stack.last().copied().filter(|(_, opener)| *opener == expected);
+                    let matching = stack
+                        .last()
+                        .copied()
+                        .filter(|(_, opener)| *opener == expected);
                     if let Some((start_line, _)) = matching {
                         stack.pop();
                         if line_index > start_line {

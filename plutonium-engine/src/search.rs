@@ -1,5 +1,5 @@
-use std::ops::Range;
 use regex::{Regex, RegexBuilder};
+use std::ops::Range;
 
 pub const MAX_MATCHES: usize = 10_000;
 
@@ -43,7 +43,13 @@ pub fn build_regex(query: &str, options: SearchOptions) -> Result<Regex, SearchE
                 .find(|line| line.trim_start().starts_with("error:"))
                 .or_else(|| message.lines().next())
                 .unwrap_or("invalid pattern");
-            SearchError(summary.trim().trim_start_matches("error:").trim().to_owned())
+            SearchError(
+                summary
+                    .trim()
+                    .trim_start_matches("error:")
+                    .trim()
+                    .to_owned(),
+            )
         })
 }
 
@@ -187,8 +193,12 @@ pub fn next_occurrence(
             .any(|range| start < range.end && range.start < start + needle_len)
     };
 
-    let tail = text[from_byte..].match_indices(needle).map(|(byte, _)| byte + from_byte);
-    let head = text[..from_byte].match_indices(needle).map(|(byte, _)| byte);
+    let tail = text[from_byte..]
+        .match_indices(needle)
+        .map(|(byte, _)| byte + from_byte);
+    let head = text[..from_byte]
+        .match_indices(needle)
+        .map(|(byte, _)| byte);
     tail.chain(head).find_map(|byte| {
         let start = converter.convert(byte);
         (!overlaps(start)).then_some(start..start + needle_len)
@@ -227,7 +237,10 @@ mod tests {
             case_sensitive: false,
             ..PLAIN
         };
-        assert_eq!(find_all(text, "foo", insensitive).unwrap(), vec![5..8, 9..12, 15..18]);
+        assert_eq!(
+            find_all(text, "foo", insensitive).unwrap(),
+            vec![5..8, 9..12, 15..18]
+        );
         assert_eq!(find_all(text, "foo", PLAIN).unwrap(), vec![5..8, 15..18]);
         assert!(find_all(text, "", PLAIN).unwrap().is_empty());
     }
@@ -238,7 +251,10 @@ mod tests {
             whole_word: true,
             ..PLAIN
         };
-        assert_eq!(find_all("a.b ab a.b", "a.b", whole).unwrap(), vec![0..3, 7..10]);
+        assert_eq!(
+            find_all("a.b ab a.b", "a.b", whole).unwrap(),
+            vec![0..3, 7..10]
+        );
         assert_eq!(find_all("foobar foo", "foo", whole).unwrap(), vec![7..10]);
     }
 
@@ -248,8 +264,13 @@ mod tests {
             use_regex: true,
             ..PLAIN
         };
-        let (replaced, count) =
-            replace_all("let a = 1;\nlet bb = 2;", r"let (\w+) = (\d)", "$2 => $1", regex).unwrap();
+        let (replaced, count) = replace_all(
+            "let a = 1;\nlet bb = 2;",
+            r"let (\w+) = (\d)",
+            "$2 => $1",
+            regex,
+        )
+        .unwrap();
         assert_eq!(replaced, "1 => a;\n2 => bb;");
         assert_eq!(count, 2);
 

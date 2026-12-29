@@ -30,21 +30,21 @@ pub struct DaemonIDEApp {
 
 impl DaemonIDEApp {
     pub fn new(cc: &eframe::CreationContext<'_>, workspace_root: PathBuf) -> Self {
-        if let Some(gl) = &cc.gl {
-            Self::identify_gpu(gl);
+        let actual_gpu = if let Some(gl) = &cc.gl {
+            Some(Self::identify_gpu(gl))
         } else {
             println!("[GPU] OpenGL context unavailable");
-        }
+            None
+        };
 
         let mut ui_state = egui_ui::UiState::default();
         ui_state.explorer.root = workspace_root;
+        ui_state.settings.set_actual_gpu(actual_gpu);
 
-        Self {
-            ui_state,
-        }
+        Self { ui_state }
     }
 
-    fn identify_gpu(gl: &eframe::glow::Context) {
+    fn identify_gpu(gl: &eframe::glow::Context) -> String {
         unsafe {
             let vendor = gl.get_parameter_string(eframe::glow::VENDOR);
             let renderer = gl.get_parameter_string(eframe::glow::RENDERER);
@@ -57,6 +57,8 @@ impl DaemonIDEApp {
             println!("OpenGL   : {}", version);
             println!("GLSL     : {}", shading);
             println!("====================================\n");
+
+            renderer
         }
     }
 }

@@ -56,9 +56,9 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
     let mut actions = Vec::new();
 
     egui::Frame::new()
-        .fill(theme::PANEL)
+        .fill(theme::panel())
         .inner_margin(Margin::symmetric(8, 6))
-        .stroke(Stroke::new(1.0, theme::BORDER_SOFT))
+        .stroke(Stroke::new(1.0, theme::border_soft()))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
             ui.horizontal(|ui| {
@@ -104,7 +104,7 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
                 } else if search.query.is_empty() {
                     RichText::new("").small()
                 } else if search.matches.is_empty() {
-                    RichText::new("No results").small().color(theme::TEXT_MUTED)
+                    RichText::new("No results").small().color(theme::text_muted())
                 } else {
                     let total = if search.matches.len() >= MAX_MATCHES {
                         format!("{MAX_MATCHES}+")
@@ -114,11 +114,15 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
                     let current = search.current.map_or(0, |index| index + 1);
                     RichText::new(format!("{current} of {total}"))
                         .small()
-                        .color(theme::TEXT_MUTED)
+                        .color(theme::text_muted())
                 };
                 ui.label(status);
 
-                if ui.button("↑").on_hover_text("Previous match (Shift+F3)").clicked() {
+                if ui
+                    .button("↑")
+                    .on_hover_text("Previous match (Shift+F3)")
+                    .clicked()
+                {
                     actions.push(FindAction::Previous);
                 }
                 if ui.button("↓").on_hover_text("Next match (F3)").clicked() {
@@ -154,7 +158,7 @@ pub fn show(ui: &mut Ui, search: &mut SearchState, read_only: bool) -> Vec<FindA
                         ui.label(
                             RichText::new("Read-only mode")
                                 .small()
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     }
                 });

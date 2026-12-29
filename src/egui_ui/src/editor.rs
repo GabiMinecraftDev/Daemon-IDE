@@ -2,7 +2,9 @@ use crate::find_panel::{self, FindAction, SearchKey, SearchState};
 use crate::minimap::{self, MINIMAP_WIDTH, MinimapLine, MinimapView};
 use crate::theme;
 use egui::text::{CCursor, CCursorRange, CharIndex, LayoutJob, TextFormat};
-use egui::{Align, Align2, Color32, FontId, Id, Margin, Pos2, Rect, RichText, Sense, Shape, Stroke};
+use egui::{
+    Align, Align2, Color32, FontId, Id, Margin, Pos2, Rect, RichText, Sense, Shape, Stroke,
+};
 use egui::{CornerRadius, StrokeKind, TextEdit, Ui, pos2, vec2};
 use plutonium_engine::search;
 use plutonium_engine::{
@@ -12,6 +14,7 @@ use plutonium_engine::{
 };
 use std::cmp;
 use std::collections::BTreeSet;
+use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::ops::{Deref, DerefMut, Range};
@@ -104,6 +107,9 @@ pub struct EditorState {
     fold_cache: Option<FoldCache>,
     bracket_cache: Option<BracketCache>,
     notice: Option<(String, Instant)>,
+    font_size: f32,
+    word_wrap: bool,
+    line_numbers: bool,
 }
 
 struct LayoutCache {
@@ -111,6 +117,8 @@ struct LayoutCache {
     path: Option<String>,
     wrap_width: i32,
     hidden_key: u64,
+    font_size: i32,
+    word_wrap: bool,
     galley: Arc<egui::Galley>,
     minimap: Option<Arc<Vec<MinimapLine>>>,
 }
@@ -136,6 +144,9 @@ impl Default for EditorState {
             fold_cache: None,
             bracket_cache: None,
             notice: None,
+            font_size: 14.0,
+            word_wrap: true,
+            line_numbers: true,
         }
     }
 }
@@ -172,6 +183,50 @@ fn replace_with_minimal_diff(
 }
 
 impl EditorState {
+    pub fn set_font_size(&mut self, font_size: f32) {
+        let font_size = font_size.clamp(10.0, 24.0);
+        if (self.font_size - font_size).abs() > f32::EPSILON {
+            self.font_size = font_size;
+            self.layout_cache = None;
+        }
+    }
+
+    pub fn set_word_wrap(&mut self, enabled: bool) {
+        if self.word_wrap != enabled {
+            self.word_wrap = enabled;
+            self.layout_cache = None;
+        }
+    }
+
+    pub fn set_line_numbers(&mut self, enabled: bool) {
+        self.line_numbers = enabled;
+    }
+
+    pub fn set_minimap(&mut self, enabled: bool) {
+        self.show_minimap = enabled;
+    }
+
+    pub fn auto_save_dirty(&mut self) -> io::Result<()> {
+        let mut first_error = None;
+        for index in self.engine.unsaved_document_indices() {
+            let path = self.engine.documents[index].path.clone();
+            if let Some(path) = path {
+                let content = self.engine.documents[index].buffer.text();
+                if let Err(error) = fs::write(path, content) {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                } else {
+                    self.engine.documents[index].dirty = false;
+                }
+            }
+        }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     pub fn text_edit_id(&self) -> Option<egui::Id> {
         self.text_edit_id
     }
@@ -194,6 +249,12 @@ impl EditorState {
     pub fn open_file_dialog(&mut self) {
         if let Some(path) = rfd::FileDialog::new().pick_file() {
             self.open_path(path);
+        }
+    }
+
+    pub fn open_path(&mut self, path: std::path::PathBuf) {
+        if let Err(error) = self.engine.open_path(path) {
+            self.set_notice(format!("Could not open file: {error}"));
         }
     }
 
@@ -221,14 +282,18 @@ impl EditorState {
         };
         self.engine.save_active_to(path)
     }
+
+    pub fn notify_save_error(&mut self, error: &io::Error) {
+        self.set_notice(format!("Could not save: {error}"));
+    }
+
     pub fn save_document(&mut self, index: usize) -> bool {
         if index >= self.engine.documents.len() {
             return true;
         }
         self.engine.active = index;
         if let Err(error) = self.save_active() {
-            eprintln!("[EDITOR] Could not save file: {error}");
-            self.set_notice(format!("Could not save: {error}"));
+            self.notify_save_error(&error);
         }
         !self.engine.documents[index].dirty
     }
@@ -355,7 +420,9 @@ impl EditorState {
         let total = doc.buffer.line_count();
         let input = self.go_to_line.input.trim().to_owned();
         let mut parts = input.splitn(2, [':', ',']);
-        let line = parts.next().and_then(|part| part.trim().parse::<usize>().ok());
+        let line = parts
+            .next()
+            .and_then(|part| part.trim().parse::<usize>().ok());
         let column = parts
             .next()
             .map(|part| part.trim().parse::<usize>().ok())
@@ -373,7 +440,9 @@ impl EditorState {
         }
         let line_index = line - 1;
         let target = doc.buffer.line_start(line_index)
-            + column.saturating_sub(1).min(doc.buffer.line_len(line_index));
+            + column
+                .saturating_sub(1)
+                .min(doc.buffer.line_len(line_index));
         self.go_to_line.open = false;
         self.go_to_line.error = None;
         self.multi.clear();
@@ -584,14 +653,14 @@ impl EditorState {
             return;
         }
         let extension = extension_of(doc);
-        let formatted = match format_text(doc.buffer.text(), extension.as_deref(), &self.engine.config)
-        {
-            Ok(formatted) => formatted,
-            Err(error) => {
-                self.set_notice(format!("Format failed: {error}"));
-                return;
-            }
-        };
+        let formatted =
+            match format_text(doc.buffer.text(), extension.as_deref(), &self.engine.config) {
+                Ok(formatted) => formatted,
+                Err(error) => {
+                    self.set_notice(format!("Format failed: {error}"));
+                    return;
+                }
+            };
         if formatted == doc.buffer.text() {
             self.set_notice("Document already formatted");
             return;
@@ -643,7 +712,11 @@ impl EditorState {
             return;
         }
 
-        let primary = self.multi.last().copied().unwrap_or((selection.start, selection.end));
+        let primary = self
+            .multi
+            .last()
+            .copied()
+            .unwrap_or((selection.start, selection.end));
         let needle = doc.buffer.slice_chars(primary.0..primary.1);
         let mut taken: Vec<Range<usize>> = self.multi.iter().map(|(s, e)| *s..*e).collect();
         if taken.is_empty() {
@@ -680,7 +753,10 @@ impl EditorState {
             return;
         };
         self.multi = if occurrences.len() > 1 {
-            occurrences.iter().map(|range| (range.start, range.end)).collect()
+            occurrences
+                .iter()
+                .map(|range| (range.start, range.end))
+                .collect()
         } else {
             Vec::new()
         };
@@ -762,8 +838,7 @@ impl EditorState {
         let active = self.engine.active;
         let doc = self.engine.documents.get(active)?;
         let large = is_large_document(doc.buffer.text());
-        if (!self.multi.is_empty() && doc.buffer.revision() != self.multi_revision)
-            || doc.read_only
+        if (!self.multi.is_empty() && doc.buffer.revision() != self.multi_revision) || doc.read_only
         {
             self.multi.clear();
         }
@@ -899,9 +974,9 @@ pub fn render(ui: &mut Ui, state: &mut EditorState, height: f32, workspace_root:
 
 fn render_tabs(ui: &mut Ui, state: &mut EditorState) {
     egui::Frame::new()
-        .fill(theme::PANEL)
+        .fill(theme::panel())
         .inner_margin(Margin::symmetric(0, 0))
-        .stroke(Stroke::new(1.0, theme::BORDER_SOFT))
+        .stroke(Stroke::new(1.0, theme::border_soft()))
         .show(ui, |ui| {
             ui.set_height(40.0);
             ui.horizontal(|ui| {
@@ -925,14 +1000,18 @@ fn render_tabs(ui: &mut Ui, state: &mut EditorState) {
                             for (index, title, dirty, read_only) in tabs {
                                 let selected = state.engine.active == index;
                                 let tab = egui::Frame::new()
-                                    .fill(if selected { theme::EDITOR } else { theme::PANEL })
+                                    .fill(if selected {
+                                        theme::editor()
+                                    } else {
+                                        theme::panel()
+                                    })
                                     .inner_margin(Margin::symmetric(9, 7))
                                     .stroke(Stroke::new(
                                         1.0,
                                         if selected {
-                                            theme::ACCENT
+                                            theme::accent()
                                         } else {
-                                            theme::BORDER_SOFT
+                                            theme::border_soft()
                                         },
                                     ));
                                 tab.show(ui, |ui| {
@@ -963,11 +1042,10 @@ fn render_tabs(ui: &mut Ui, state: &mut EditorState) {
                 if let Some(index) = close {
                     state.request_close(index);
                 }
-                let add =
-                    egui::Button::new(RichText::new("+").size(14.0).color(theme::TEXT_MUTED))
-                        .fill(theme::PANEL)
-                        .stroke(Stroke::NONE)
-                        .min_size(egui::vec2(30.0, 30.0));
+                let add = egui::Button::new(RichText::new("+").size(14.0).color(theme::text_muted()))
+                    .fill(theme::panel())
+                    .stroke(Stroke::NONE)
+                    .min_size(egui::vec2(30.0, 30.0));
                 if ui.add(add).clicked() {
                     state.request_new_file();
                 }
@@ -999,6 +1077,9 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
         large_file_start_line,
         search,
         show_minimap,
+        font_size,
+        word_wrap,
+        line_numbers,
         cursor,
         pending_selection,
         pending_scroll_y,
@@ -1018,9 +1099,9 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
     };
 
     egui::Frame::new()
-        .fill(theme::EDITOR)
+        .fill(theme::editor())
         .inner_margin(Margin::symmetric(8, 4))
-        .stroke(Stroke::new(1.0, theme::BORDER_SOFT))
+        .stroke(Stroke::new(1.0, theme::border_soft()))
         .show(ui, |ui| {
             ui.set_min_height(ui.available_height());
             let line_count = doc.buffer.line_count();
@@ -1069,12 +1150,16 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
                 });
             }
             let (page_start_char, page_text) = if large_document {
-                doc.buffer.line_range(page_start_line, LARGE_FILE_PAGE_LINES)
+                doc.buffer
+                    .line_range(page_start_line, LARGE_FILE_PAGE_LINES)
             } else {
                 (0, String::new())
             };
             let page_line_count = if large_document {
-                cmp::min(line_count.saturating_sub(page_start_line), LARGE_FILE_PAGE_LINES)
+                cmp::min(
+                    line_count.saturating_sub(page_start_line),
+                    LARGE_FILE_PAGE_LINES,
+                )
             } else {
                 line_count
             };
@@ -1123,6 +1208,9 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
                                         page_line_count,
                                         page_start_char,
                                         page_text,
+                                        font_size: *font_size,
+                                        word_wrap: *word_wrap,
+                                        line_numbers: *line_numbers,
                                     },
                                 )
                             })
@@ -1193,6 +1281,9 @@ struct AreaContext<'a> {
     page_line_count: usize,
     page_start_char: usize,
     page_text: String,
+    font_size: f32,
+    word_wrap: bool,
+    line_numbers: bool,
 }
 
 fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
@@ -1214,6 +1305,9 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         page_line_count,
         page_start_char,
         page_text,
+        font_size,
+        word_wrap,
+        line_numbers,
     } = cx;
     let ctx = ui.ctx().clone();
     let mut result = AreaResult::default();
@@ -1227,14 +1321,22 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
     let total_lines = doc.buffer.line_count();
 
     ui.horizontal(|ui| {
-        let mono = FontId::monospace(13.0);
+        let mono = FontId::monospace(font_size);
         let char_width = ui
             .painter()
             .layout_no_wrap("0".to_owned(), mono.clone(), Color32::WHITE)
             .size()
             .x;
-        let digits = (page_start_line + page_line_count).max(1).to_string().len().max(3);
-        let gutter_width = digits as f32 * char_width + 30.0;
+        let digits = (page_start_line + page_line_count)
+            .max(1)
+            .to_string()
+            .len()
+            .max(3);
+        let gutter_width = if line_numbers {
+            digits as f32 * char_width + 30.0
+        } else {
+            0.0
+        };
         let gutter_left = ui.cursor().left();
         ui.add_space(gutter_width);
 
@@ -1250,6 +1352,8 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                 hidden,
                 hidden_key,
                 layout_cache,
+            font_size,
+            word_wrap,
             )
         };
         let desired_rows = page_line_count.saturating_sub(frame.hidden_count).max(1);
@@ -1312,9 +1416,9 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         }
 
         let to_abs = |relative: usize| relative + page_start_char;
-        let range_rel = output.cursor_range.map(|range| {
-            (range.secondary.index.0, range.primary.index.0)
-        });
+        let range_rel = output
+            .cursor_range
+            .map(|range| (range.secondary.index.0, range.primary.index.0));
         if let Some((anchor_rel, head_rel)) = range_rel {
             let anchor = to_abs(anchor_rel);
             let head = to_abs(head_rel);
@@ -1377,8 +1481,15 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         }
 
         if search.open && !search.matches.is_empty() {
-            let lo = rows.iter().find(|row| is_visible(row)).map(|row| row.char_start);
-            let hi = rows.iter().rev().find(|row| is_visible(row)).map(|row| row.char_start + row.char_len);
+            let lo = rows
+                .iter()
+                .find(|row| is_visible(row))
+                .map(|row| row.char_start);
+            let hi = rows
+                .iter()
+                .rev()
+                .find(|row| is_visible(row))
+                .map(|row| row.char_start + row.char_len);
             if let (Some(lo), Some(hi)) = (lo, hi) {
                 let (lo, hi) = (to_abs(lo), to_abs(hi));
                 let first = search.matches.partition_point(|found| found.end <= lo);
@@ -1415,15 +1526,21 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                 end.saturating_sub(page_start_char),
             );
             if start == end {
-                let caret = galley.pos_from_cursor(CCursor::new(start)).translate(origin.to_vec2());
+                let caret = galley
+                    .pos_from_cursor(CCursor::new(start))
+                    .translate(origin.to_vec2());
                 painter.rect_filled(
                     Rect::from_min_max(caret.min, pos2(caret.min.x + 1.5, caret.max.y)),
                     CornerRadius::ZERO,
-                    theme::ACCENT,
+                    theme::accent(),
                 );
             } else {
                 for rect in range_rects(&galley, origin, &rows, start..end) {
-                    painter.rect_filled(rect, CornerRadius::same(2), theme::ACCENT.gamma_multiply(0.35));
+                    painter.rect_filled(
+                        rect,
+                        CornerRadius::same(2),
+                        theme::accent().gamma_multiply(0.35),
+                    );
                 }
             }
         }
@@ -1447,11 +1564,15 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             if let Some((first, second)) = bracket_cache.as_ref().and_then(|cache| cache.pair) {
                 for index in [first, second] {
                     for rect in range_rects(&galley, origin, &rows, index..index + 1) {
-                        painter.rect_filled(rect, CornerRadius::same(2), theme::ACCENT.gamma_multiply(0.35));
+                        painter.rect_filled(
+                            rect,
+                            CornerRadius::same(2),
+                            theme::accent().gamma_multiply(0.35),
+                        );
                         painter.rect_stroke(
                             rect,
                             CornerRadius::same(2),
-                            Stroke::new(1.0, theme::ACCENT),
+                            Stroke::new(1.0, theme::accent()),
                             StrokeKind::Inside,
                         );
                     }
@@ -1466,13 +1587,19 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             }
             let line = page_start_line + row.line;
             let current = cursor_row_line == Some(row.line);
-            painter.text(
-                pos2(gutter_right - 20.0, row.top),
-                Align2::RIGHT_TOP,
-                (line + 1).to_string(),
-                mono.clone(),
-                if current { theme::TEXT } else { theme::TEXT_MUTED },
-            );
+            if line_numbers {
+                painter.text(
+                    pos2(gutter_right - 20.0, row.top),
+                    Align2::RIGHT_TOP,
+                    (line + 1).to_string(),
+                    mono.clone(),
+                    if current {
+                        theme::text()
+                    } else {
+                        theme::text_muted()
+                    },
+                );
+            }
 
             if large_document {
                 continue;
@@ -1490,20 +1617,21 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                 result.toggle_fold = Some(line);
             }
             let color = if folded || response.hovered() {
-                theme::TEXT
+                theme::text()
             } else {
-                theme::TEXT_MUTED.gamma_multiply(0.55)
+                theme::text_muted().gamma_multiply(0.55)
             };
             paint_fold_marker(&painter, marker, folded, color);
 
             if folded {
-                let last_of_line = rows
-                    .get(position + 1)
-                    .is_none_or(|next| next.first_in_line);
+                let last_of_line = rows.get(position + 1).is_none_or(|next| next.first_in_line);
                 let end_row = if last_of_line {
                     Some(row)
                 } else {
-                    rows[position..].iter().take_while(|r| r.line == row.line).last()
+                    rows[position..]
+                        .iter()
+                        .take_while(|r| r.line == row.line)
+                        .last()
                 };
                 if let Some(end_row) = end_row {
                     let placed = &galley.rows[end_row.index];
@@ -1512,18 +1640,23 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                         pos2(x, end_row.top + 1.0),
                         vec2(26.0, (end_row.bottom - end_row.top - 2.0).max(10.0)),
                     );
-                    let response = ui.interact(badge, marker_ids.with(("badge", line)), Sense::click());
+                    let response =
+                        ui.interact(badge, marker_ids.with(("badge", line)), Sense::click());
                     painter.rect_filled(
                         badge,
                         CornerRadius::same(3),
-                        if response.hovered() { theme::SURFACE_HOVER } else { theme::SURFACE },
+                        if response.hovered() {
+                            theme::surface_hover()
+                        } else {
+                            theme::surface()
+                        },
                     );
                     painter.text(
                         badge.center(),
                         Align2::CENTER_CENTER,
                         "…",
                         mono.clone(),
-                        theme::TEXT_MUTED,
+                        theme::text_muted(),
                     );
                     if response.clicked() {
                         result.toggle_fold = Some(line);
@@ -1539,9 +1672,8 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             && total_lines <= MAX_ASSIST_LINE_COUNT
             && doc.buffer.text().len() <= MAX_HIGHLIGHTED_FILE_BYTES;
         let completion = if output.response.has_focus() && completion_allowed {
-            cursor_single.map(|cursor| {
-                completion_candidates(doc.buffer.text(), cursor.index.0, extension)
-            })
+            cursor_single
+                .map(|cursor| completion_candidates(doc.buffer.text(), cursor.index.0, extension))
         } else {
             None
         };
@@ -1575,7 +1707,8 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                     .cursor
                     .set_char_range(Some(CCursorRange::one(CCursor::new(cursor))));
                 TextEdit::store_state(ui.ctx(), editor_id, edit_state);
-                ui.ctx().memory_mut(|memory| memory.request_focus(editor_id));
+                ui.ctx()
+                    .memory_mut(|memory| memory.request_focus(editor_id));
             }
         }
 
@@ -1700,7 +1833,10 @@ fn range_rects(
         }
         let placed = &galley.rows[row.index];
         let start = range.start.max(row.char_start) - row.char_start;
-        let end = range.end.min(row.char_start + row.char_len).saturating_sub(row.char_start);
+        let end = range
+            .end
+            .min(row.char_start + row.char_len)
+            .saturating_sub(row.char_start);
         let x0 = origin.x + placed.pos.x + placed.x_offset(CharIndex(start.min(row.char_len)));
         let mut x1 = origin.x + placed.pos.x + placed.x_offset(CharIndex(end.min(row.char_len)));
         if row.has_newline && range.end > row.char_start + row.char_len {
@@ -1953,7 +2089,7 @@ fn syntax_layout_job(
     text: &str,
     wrap_width: f32,
 ) -> LayoutJob {
-    build_layout(syntax, path, text, wrap_width, &[]).0
+    build_layout(syntax, path, text, wrap_width, &[], 13.0, true).0
 }
 
 fn build_layout(
@@ -1962,18 +2098,20 @@ fn build_layout(
     text: &str,
     wrap_width: f32,
     hidden: &[Range<usize>],
+    font_size: f32,
+    word_wrap: bool,
 ) -> (LayoutJob, Option<Vec<MinimapLine>>) {
     if is_large_document(text) {
-        return (plain_text_layout_job(text, wrap_width), None);
+        return (plain_text_layout_job(text, wrap_width, font_size, word_wrap), None);
     }
 
     let Some(highlighted) = syntax.highlight_all_for_path(text, path) else {
-        return (plain_text_layout_job(text, wrap_width), None);
+        return (plain_text_layout_job(text, wrap_width, font_size, word_wrap), None);
     };
 
     let mut job = LayoutJob {
         wrap: egui::text::TextWrapping {
-            max_width: wrap_width,
+            max_width: if word_wrap { wrap_width } else { f32::INFINITY },
             ..Default::default()
         },
         keep_trailing_whitespace: true,
@@ -1986,7 +2124,7 @@ fn build_layout(
                 hidden_format()
             } else {
                 TextFormat {
-                    font_id: FontId::monospace(13.0),
+                    font_id: FontId::monospace(font_size),
                     color: Color32::from_rgb(
                         segment.foreground[0],
                         segment.foreground[1],
@@ -2016,12 +2154,12 @@ fn is_large_document(text: &str) -> bool {
             >= MAX_HIGHLIGHTED_FILE_LINES
 }
 
-fn plain_text_layout_job(text: &str, wrap_width: f32) -> LayoutJob {
+fn plain_text_layout_job(text: &str, wrap_width: f32, font_size: f32, word_wrap: bool) -> LayoutJob {
     let mut job = LayoutJob::simple(
         text.to_owned(),
-        FontId::monospace(13.0),
-        theme::TEXT,
-        wrap_width,
+        FontId::monospace(font_size),
+        theme::text(),
+        if word_wrap { wrap_width } else { f32::INFINITY },
     );
     job.keep_trailing_whitespace = true;
     job
@@ -2037,6 +2175,8 @@ fn cached_syntax_galley(
     hidden: &[Range<usize>],
     hidden_key: u64,
     cache: &mut Option<LayoutCache>,
+    font_size: f32,
+    word_wrap: bool,
 ) -> Arc<egui::Galley> {
     let path = path.map(|path| path.to_string_lossy().into_owned());
     let wrap_width = (wrap_width * 2.0).round() as i32;
@@ -2046,6 +2186,8 @@ fn cached_syntax_galley(
         && cached.path == path
         && cached.wrap_width == wrap_width
         && cached.hidden_key == hidden_key
+        && cached.font_size == (font_size * 100.0).round() as i32
+        && cached.word_wrap == word_wrap
     {
         return Arc::clone(&cached.galley);
     }
@@ -2056,6 +2198,8 @@ fn cached_syntax_galley(
         text,
         wrap_width as f32 / 2.0,
         hidden,
+        font_size,
+        word_wrap,
     );
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     *cache = Some(LayoutCache {
@@ -2063,6 +2207,8 @@ fn cached_syntax_galley(
         path,
         wrap_width,
         hidden_key,
+        font_size: (font_size * 100.0).round() as i32,
+        word_wrap,
         galley: Arc::clone(&galley),
         minimap: minimap.map(Arc::new),
     });
@@ -2104,9 +2250,9 @@ fn render_new_file_prompt(ui: &mut Ui, state: &mut EditorState, workspace_root: 
 
     ui.centered_and_justified(|ui| {
         egui::Frame::new()
-            .fill(theme::PANEL)
+            .fill(theme::panel())
             .inner_margin(Margin::same(20))
-            .stroke(Stroke::new(1.0, theme::BORDER_SOFT))
+            .stroke(Stroke::new(1.0, theme::border_soft()))
             .show(ui, |ui| {
                 ui.set_min_width(360.0);
                 ui.vertical(|ui| {
@@ -2114,7 +2260,7 @@ fn render_new_file_prompt(ui: &mut Ui, state: &mut EditorState, workspace_root: 
                     ui.label(
                         RichText::new(format!("Workspace: {}", workspace_root.display()))
                             .small()
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.add_space(8.0);
                     let response = ui.add(
@@ -2340,7 +2486,7 @@ mod tests {
         let syntax = SyntaxEngine::new();
         let text = "fn main() {\n    a();\n    b();\n}\n";
         let (job, minimap) =
-            build_layout(&syntax, Some(Path::new("x.rs")), text, 400.0, &[1..3]);
+            build_layout(&syntax, Some(Path::new("x.rs")), text, 400.0, &[1..3], 13.0, true);
         assert_eq!(job.text, text);
         assert_eq!(minimap.expect("minimap").len(), 4);
 
@@ -2360,11 +2506,23 @@ mod tests {
         let mut buffer = EditorBuffer::from_text("foo bar foo baz foo");
         let mut ranges = vec![(0, 3), (8, 11), (16, 19)];
 
-        apply_multi_edit(&mut buffer, &config, None, &mut ranges, &MultiEdit::Insert("x".into()));
+        apply_multi_edit(
+            &mut buffer,
+            &config,
+            None,
+            &mut ranges,
+            &MultiEdit::Insert("x".into()),
+        );
         assert_eq!(buffer.text(), "x bar x baz x");
         assert_eq!(ranges, vec![(1, 1), (7, 7), (13, 13)]);
 
-        apply_multi_edit(&mut buffer, &config, None, &mut ranges, &MultiEdit::Backspace);
+        apply_multi_edit(
+            &mut buffer,
+            &config,
+            None,
+            &mut ranges,
+            &MultiEdit::Backspace,
+        );
         assert_eq!(buffer.text(), " bar  baz ");
         apply_multi_edit(&mut buffer, &config, None, &mut ranges, &MultiEdit::Delete);
         assert_eq!(buffer.text(), "bar baz ");
@@ -2391,7 +2549,9 @@ mod tests {
     fn closing_a_clean_tab_is_immediate_and_a_dirty_one_asks_first() {
         let mut state = EditorState::default();
         for name in ["a.rs", "b.rs", "c.rs"] {
-            state.documents.push(Document::new(None, name.to_owned(), EditorBuffer::new()));
+            state
+                .documents
+                .push(Document::new(None, name.to_owned(), EditorBuffer::new()));
         }
         state.active = 2;
         state.request_close(0);
@@ -2409,7 +2569,9 @@ mod tests {
     #[test]
     fn undo_redo_update_dirty_flag_and_cursor_target() {
         let mut state = EditorState::default();
-        state.documents.push(Document::new(None, "a".into(), EditorBuffer::new()));
+        state
+            .documents
+            .push(Document::new(None, "a".into(), EditorBuffer::new()));
         state.documents[0].buffer.insert_text(0, "hello");
         state.undo();
         assert_eq!(state.documents[0].buffer.text(), "");
@@ -2424,7 +2586,11 @@ mod tests {
     #[test]
     fn go_to_line_validates_input() {
         let mut state = EditorState::default();
-        state.documents.push(Document::new(None, "a".into(), EditorBuffer::from_text("a\nbb\nccc")));
+        state.documents.push(Document::new(
+            None,
+            "a".into(),
+            EditorBuffer::from_text("a\nbb\nccc"),
+        ));
         state.open_go_to_line();
         state.go_to_line.input = "9".into();
         state.submit_go_to_line();
@@ -2439,7 +2605,11 @@ mod tests {
     #[test]
     fn replace_all_and_find_use_regex_and_are_undoable() {
         let mut state = EditorState::default();
-        state.documents.push(Document::new(None, "a".into(), EditorBuffer::from_text("a1 b22 c333")));
+        state.documents.push(Document::new(
+            None,
+            "a".into(),
+            EditorBuffer::from_text("a1 b22 c333"),
+        ));
         state.search.open = true;
         state.search.query = r"([a-z])(\d+)".into();
         state.search.replacement = "$2$1".into();
@@ -2456,7 +2626,11 @@ mod tests {
     #[test]
     fn format_document_reports_changes() {
         let mut state = EditorState::default();
-        let mut doc = Document::new(Some("x.js".into()), "x.js".into(), EditorBuffer::from_text("if (a) {\nb();   \n}"));
+        let mut doc = Document::new(
+            Some("x.js".into()),
+            "x.js".into(),
+            EditorBuffer::from_text("if (a) {\nb();   \n}"),
+        );
         doc.read_only = false;
         state.documents.push(doc);
         state.format_document();
@@ -2467,11 +2641,26 @@ mod tests {
     #[test]
     fn next_occurrence_builds_a_multi_selection() {
         let mut state = EditorState::default();
-        state.documents.push(Document::new(None, "a".into(), EditorBuffer::from_text("foo bar foo foo")));
-        state.cursor = CursorInfo { anchor: 1, head: 1, ..CursorInfo::default() };
+        state.documents.push(Document::new(
+            None,
+            "a".into(),
+            EditorBuffer::from_text("foo bar foo foo"),
+        ));
+        state.cursor = CursorInfo {
+            anchor: 1,
+            head: 1,
+            ..CursorInfo::default()
+        };
         state.select_next_occurrence();
-        assert_eq!(state.pending_selection.map(|s| (s.anchor, s.head)), Some((0, 3)));
-        state.cursor = CursorInfo { anchor: 0, head: 3, ..CursorInfo::default() };
+        assert_eq!(
+            state.pending_selection.map(|s| (s.anchor, s.head)),
+            Some((0, 3))
+        );
+        state.cursor = CursorInfo {
+            anchor: 0,
+            head: 3,
+            ..CursorInfo::default()
+        };
         state.select_next_occurrence();
         assert_eq!(state.multi, vec![(0, 3), (8, 11)]);
         state.select_next_occurrence();
