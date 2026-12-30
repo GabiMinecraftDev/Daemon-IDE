@@ -83,7 +83,7 @@ impl EditorState {
             .and_then(|name| name.to_str())
             .unwrap_or("file")
             .to_owned();
-        let mut document = Document::new(Some(path), title, EditorBuffer::from_text(&content));
+        let mut document = Document::new(Some(path), title, EditorBuffer::from_owned_text(content));
         document.read_only = metadata.permissions().readonly();
         document.modified_at = Some(metadata.modified()?);
         self.documents.push(document);

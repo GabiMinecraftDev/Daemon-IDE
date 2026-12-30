@@ -6,27 +6,31 @@ pub fn completion_candidates(
     cursor: usize,
     extension: Option<&str>,
 ) -> (Range<usize>, Vec<String>) {
-    let chars: Vec<char> = text.chars().collect();
-    let cursor = cursor.min(chars.len());
-    let start = chars[..cursor]
-        .iter()
-        .rposition(|character| !character.is_alphanumeric() && *character != '_')
-        .map_or(0, |index| index + 1);
-    let end = cursor
-        + chars[cursor..]
-            .iter()
-            .position(|character| !character.is_alphanumeric() && *character != '_')
-            .unwrap_or(chars.len() - cursor);
-    let prefix: String = chars[start..cursor].iter().collect();
-    let range = start..end;
-    if prefix.chars().count() < 2 {
+    // This runs on every frame while the editor has focus: work on slices of
+    // `text` instead of copying the whole document into a `Vec<char>`.
+    let (cursor, cursor_byte) = match text.char_indices().nth(cursor) {
+        Some((byte, _)) => (cursor, byte),
+        None => (text.chars().count(), text.len()),
+    };
+    let is_word = |character: &char| character.is_alphanumeric() || *character == '_';
+    let (head, tail) = text.split_at(cursor_byte);
+    let prefix_byte = head
+        .char_indices()
+        .rev()
+        .take_while(|(_, character)| is_word(character))
+        .last()
+        .map_or(cursor_byte, |(byte, _)| byte);
+    let prefix = &head[prefix_byte..];
+    let prefix_len = prefix.chars().count();
+    let range = cursor - prefix_len..cursor + tail.chars().take_while(is_word).count();
+    if prefix_len < 2 {
         return (range, Vec::new());
     }
 
     let mut words = BTreeSet::new();
     words.extend(
         text.split(|character: char| !character.is_alphanumeric() && character != '_')
-            .filter(|word| word.starts_with(&prefix) && *word != prefix),
+            .filter(|word| word.starts_with(prefix) && *word != prefix),
     );
 
     let keywords: &[&str] = match extension.unwrap_or_default() {
@@ -57,7 +61,7 @@ pub fn completion_candidates(
         keywords
             .iter()
             .copied()
-            .filter(|word| word.starts_with(&prefix) && *word != prefix),
+            .filter(|word| word.starts_with(prefix) && *word != prefix),
     );
 
     let suggestions = words.into_iter().take(6).map(str::to_owned).collect();

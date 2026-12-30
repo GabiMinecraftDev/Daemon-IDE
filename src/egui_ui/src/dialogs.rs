@@ -67,12 +67,12 @@ fn show_close_tab(ctx: &Context, editor: &mut editor::EditorState) {
         Some(Choice::Save) => {
             editor.pending_close = None;
             if editor.save_document(index) {
-                editor.close_document(index);
+                editor.close_document(index, ctx);
             }
         }
         Some(Choice::Discard) => {
             editor.pending_close = None;
-            editor.close_document(index);
+            editor.close_document(index, ctx);
         }
         Some(Choice::Cancel) => editor.pending_close = None,
         None => {}

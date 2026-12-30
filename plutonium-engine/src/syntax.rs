@@ -14,6 +14,13 @@ pub struct HighlightSegment {
     pub foreground: [u8; 3],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HighlightSpan {
+    pub start: usize,
+    pub end: usize,
+    pub foreground: [u8; 3],
+}
+
 pub struct SyntaxEngine {
     syntaxes: SyntaxSet,
     themes: ThemeSet,
@@ -112,10 +119,12 @@ impl SyntaxEngine {
         language: &str,
     ) -> Option<Vec<HighlightSegment>> {
         let syntax = self.find_language(language)?;
+        let line = LinesWithEndings::from(full_text).nth(line_index)?;
 
         self.highlight(full_text, syntax, line_index.saturating_add(1))?
             .into_iter()
             .nth(line_index)
+            .map(|spans| materialize_line(line, spans))
     }
 
     pub fn highlight_all(
@@ -126,6 +135,7 @@ impl SyntaxEngine {
         let syntax = self.find_language(language)?;
 
         self.highlight(full_text, syntax, usize::MAX)
+            .map(|highlighted| materialize_segments(full_text, highlighted))
     }
 
     pub fn highlight_all_for_path(
@@ -145,6 +155,26 @@ impl SyntaxEngine {
         );
 
         self.highlight(full_text, syntax, usize::MAX)
+            .map(|highlighted| materialize_segments(full_text, highlighted))
+    }
+
+    pub fn highlight_spans_for_path(
+        &self,
+        full_text: &str,
+        path: Option<&Path>,
+    ) -> Option<Vec<Vec<HighlightSpan>>> {
+        let syntax = path.map_or_else(
+            || {
+                full_text
+                    .lines()
+                    .next()
+                    .and_then(|first_line| self.syntaxes.find_syntax_by_first_line(first_line))
+                    .unwrap_or_else(|| self.syntaxes.find_syntax_plain_text())
+            },
+            |path| self.syntax_for_path(path, full_text),
+        );
+
+        self.highlight(full_text, syntax, usize::MAX)
     }
 
     fn highlight(
@@ -152,7 +182,7 @@ impl SyntaxEngine {
         full_text: &str,
         syntax: &SyntaxReference,
         max_lines: usize,
-    ) -> Option<Vec<Vec<HighlightSegment>>> {
+    ) -> Option<Vec<Vec<HighlightSpan>>> {
         let theme = self.themes.themes.get(&self.theme_name)?;
         let highlighter = Highlighter::new(theme);
         let default_color = highlighter.get_default().foreground;
@@ -181,10 +211,9 @@ impl SyntaxEngine {
 
                 let start = offset;
                 offset += token.len();
-                segments.push(HighlightSegment {
+                segments.push(HighlightSpan {
                     start,
                     end: offset,
-                    text: token.to_string(),
                     foreground: [color.r, color.g, color.b],
                 });
             }
@@ -194,6 +223,28 @@ impl SyntaxEngine {
 
         Some(output)
     }
+}
+
+fn materialize_segments(
+    full_text: &str,
+    highlighted: Vec<Vec<HighlightSpan>>,
+) -> Vec<Vec<HighlightSegment>> {
+    LinesWithEndings::from(full_text)
+        .zip(highlighted)
+        .map(|(line, spans)| materialize_line(line, spans))
+        .collect()
+}
+
+fn materialize_line(line: &str, spans: Vec<HighlightSpan>) -> Vec<HighlightSegment> {
+    spans
+        .into_iter()
+        .map(|span| HighlightSegment {
+            start: span.start,
+            end: span.end,
+            text: line[span.start..span.end].to_owned(),
+            foreground: span.foreground,
+        })
+        .collect()
 }
 
 fn keyword_scopes() -> [Scope; 5] {
@@ -295,6 +346,25 @@ mod tests {
                 .collect::<String>(),
             text
         );
+    }
+
+    #[test]
+    fn highlight_spans_reconstruct_unicode_source_without_token_strings() {
+        let engine = SyntaxEngine::new();
+        let text = "fn main() {\n    let crab = \"🦀\";\n}\n";
+        let highlighted = engine
+            .highlight_spans_for_path(text, Some(Path::new("source.rs")))
+            .expect("Rust syntax should be highlighted");
+        let reconstructed: String = LinesWithEndings::from(text)
+            .zip(highlighted)
+            .flat_map(|(line, spans)| {
+                spans
+                    .into_iter()
+                    .map(move |span| &line[span.start..span.end])
+            })
+            .collect();
+
+        assert_eq!(reconstructed, text);
     }
 
     #[test]

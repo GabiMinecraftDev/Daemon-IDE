@@ -23,7 +23,7 @@ pub use format::{format_text, FormatError};
 pub use pairs::find_bracket_match;
 pub use search::{SearchError, SearchOptions};
 pub use state::{validate_file_name, EditorState};
-pub use syntax::{HighlightSegment, SyntaxEngine};
+pub use syntax::{HighlightSegment, HighlightSpan, SyntaxEngine};
 
 #[cfg(test)]
 mod tests {

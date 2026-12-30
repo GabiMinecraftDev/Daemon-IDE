@@ -105,7 +105,7 @@ impl UiEventHandler {
                     state.editor.notify_save_error(&error);
                 }
             }
-            UiEvent::CloseTab => state.editor.close_active(),
+            UiEvent::CloseTab => state.editor.close_active(ctx),
             UiEvent::SelectAll => state.editor.select_all(ctx),
             UiEvent::Undo => state.editor.undo(),
             UiEvent::Redo => state.editor.redo(),

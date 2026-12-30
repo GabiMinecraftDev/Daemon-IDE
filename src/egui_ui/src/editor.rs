@@ -13,7 +13,7 @@ use plutonium_engine::{
     format_text, hidden_line_ranges, is_line_hidden, region_starting_at,
 };
 use std::cmp;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
@@ -91,8 +91,9 @@ struct BracketCache {
 pub struct EditorState {
     engine: EngineEditorState,
     text_edit_id: Option<egui::Id>,
+    text_edit_ids: HashMap<u64, HashSet<egui::Id>>,
     layout_cache: Option<LayoutCache>,
-    large_file_path: Option<String>,
+    large_file_document: Option<u64>,
     large_file_start_line: usize,
     pub pending_close: Option<u64>,
     pub go_to_line: GoToLine,
@@ -113,7 +114,7 @@ pub struct EditorState {
 }
 
 struct LayoutCache {
-    text: String,
+    document: u64,
     path: Option<String>,
     wrap_width: i32,
     hidden_key: u64,
@@ -128,8 +129,9 @@ impl Default for EditorState {
         Self {
             engine: EngineEditorState::default(),
             text_edit_id: None,
+            text_edit_ids: HashMap::new(),
             layout_cache: None,
-            large_file_path: None,
+            large_file_document: None,
             large_file_start_line: 0,
             pending_close: None,
             go_to_line: GoToLine::default(),
@@ -308,19 +310,101 @@ impl EditorState {
         all_saved
     }
 
-    pub fn request_close(&mut self, index: usize) {
+    pub fn request_close(&mut self, index: usize, ctx: &egui::Context) {
         let Some(document) = self.engine.documents.get(index) else {
             return;
         };
         if document.dirty {
             self.pending_close = Some(document.id);
         } else {
-            self.engine.close_document(index);
+            self.close_document(index, ctx);
         }
     }
 
-    pub fn close_active(&mut self) {
-        self.request_close(self.engine.active);
+    pub fn close_active(&mut self, ctx: &egui::Context) {
+        self.request_close(self.engine.active, ctx);
+    }
+
+    pub fn close_document(&mut self, index: usize, ctx: &egui::Context) {
+        let Some(document) = self.engine.documents.get(index) else {
+            return;
+        };
+        let document_id = document.id;
+        let was_active = index == self.engine.active;
+        self.engine.close_document(index);
+        self.release_document_memory(document_id, was_active, ctx);
+    }
+
+    fn release_document_memory(
+        &mut self,
+        document_id: u64,
+        was_active: bool,
+        ctx: &egui::Context,
+    ) {
+        let text_edit_ids = self.text_edit_ids.remove(&document_id).unwrap_or_default();
+        let active_text_edit_closed = self
+            .text_edit_id
+            .is_some_and(|id| text_edit_ids.contains(&id));
+        if !text_edit_ids.is_empty() {
+            ctx.data_mut(|data| {
+                for id in &text_edit_ids {
+                    data.remove::<egui::text_edit::TextEditState>(*id);
+                }
+            });
+        }
+        if active_text_edit_closed {
+            self.text_edit_id = None;
+            self.cursor = CursorInfo::default();
+        }
+        if self
+            .layout_cache
+            .as_ref()
+            .is_some_and(|cache| cache.document == document_id)
+        {
+            self.layout_cache = None;
+        }
+        if self
+            .fold_cache
+            .as_ref()
+            .is_some_and(|cache| cache.document == document_id)
+        {
+            self.fold_cache = None;
+        }
+        if self
+            .bracket_cache
+            .as_ref()
+            .is_some_and(|cache| cache.document == document_id)
+        {
+            self.bracket_cache = None;
+        }
+        if self
+            .fold_track
+            .is_some_and(|track| track.document == document_id)
+        {
+            self.fold_track = None;
+        }
+        if self.large_file_document == Some(document_id) {
+            self.large_file_document = None;
+            self.large_file_start_line = 0;
+        }
+        if was_active
+            || self
+                .search
+                .key
+                .as_ref()
+                .is_some_and(|key| key.document == document_id)
+        {
+            self.search.matches = Vec::new();
+            self.search.current = None;
+            self.search.key = None;
+        }
+        if was_active {
+            self.multi = Vec::new();
+            self.pending_selection = None;
+        }
+        if self.pending_close == Some(document_id) {
+            self.pending_close = None;
+        }
     }
 
     pub fn select_all(&mut self, ctx: &egui::Context) {
@@ -1040,7 +1124,7 @@ fn render_tabs(ui: &mut Ui, state: &mut EditorState) {
                         });
                     });
                 if let Some(index) = close {
-                    state.request_close(index);
+                        state.request_close(index, ui.ctx());
                 }
                 let add = egui::Button::new(RichText::new("+").size(14.0).color(theme::text_muted()))
                     .fill(theme::panel())
@@ -1072,8 +1156,9 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
     let EditorState {
         engine,
         text_edit_id,
+        text_edit_ids,
         layout_cache,
-        large_file_path,
+        large_file_document,
         large_file_start_line,
         search,
         show_minimap,
@@ -1105,12 +1190,8 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
         .show(ui, |ui| {
             ui.set_min_height(ui.available_height());
             let line_count = doc.buffer.line_count();
-            let path_key = doc
-                .path
-                .as_ref()
-                .map(|path| path.to_string_lossy().into_owned());
-            if *large_file_path != path_key {
-                *large_file_path = path_key;
+            if *large_file_document != Some(doc.id) {
+                *large_file_document = Some(doc.id);
                 *large_file_start_line = 0;
             }
             let large_document = frame.large;
@@ -1196,6 +1277,7 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
                                         config,
                                         layout_cache,
                                         text_edit_id,
+                                        text_edit_ids,
                                         cursor_info: cursor,
                                         pending_selection,
                                         large_file_start_line,
@@ -1222,7 +1304,7 @@ fn render_document(ui: &mut Ui, state: &mut EditorState) {
                 if minimap_visible {
                     let lines = layout_cache
                         .as_ref()
-                        .filter(|cache| cache.text == doc.buffer.text())
+                        .filter(|cache| cache.galley.job.text == doc.buffer.text())
                         .and_then(|cache| cache.minimap.clone());
                     let view = MinimapView {
                         scroll_offset: scroll_output.state.clamped_offset().y,
@@ -1269,6 +1351,7 @@ struct AreaContext<'a> {
     config: &'a EditorConfig,
     layout_cache: &'a mut Option<LayoutCache>,
     text_edit_id: &'a mut Option<Id>,
+    text_edit_ids: &'a mut HashMap<u64, HashSet<Id>>,
     cursor_info: &'a mut CursorInfo,
     pending_selection: &'a mut Option<PendingSelection>,
     large_file_start_line: &'a mut usize,
@@ -1293,6 +1376,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         config,
         layout_cache,
         text_edit_id,
+        text_edit_ids,
         cursor_info,
         pending_selection,
         large_file_start_line,
@@ -1318,6 +1402,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         .and_then(Path::extension)
         .and_then(|extension| extension.to_str());
     let path = doc.path.as_deref();
+    let document_id = doc.id;
     let total_lines = doc.buffer.line_count();
 
     ui.horizontal(|ui| {
@@ -1346,6 +1431,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
             cached_syntax_galley(
                 ui,
                 syntax,
+                document_id,
                 path,
                 buffer.as_str(),
                 wrap_width,
@@ -1358,8 +1444,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
         };
         let desired_rows = page_line_count.saturating_sub(frame.hidden_count).max(1);
 
-        let output = if large_document {
-            let original_page = page_text.clone();
+        let mut output = if large_document {
             let mut page_buffer = EditorBuffer::from_text(&page_text);
             let output = {
                 let mut page_text_buffer = PlutoniumTextBuffer {
@@ -1374,7 +1459,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                     .desired_rows(desired_rows)
                     .desired_width(f32::INFINITY)
                     .lock_focus(true)
-                    .id_source(("main-editor", page_start_line))
+                    .id_source(("main-editor", document_id, page_start_line))
                     .layouter(&mut layouter)
                     .show(ui)
             };
@@ -1382,7 +1467,7 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                 if let Err(error) = apply_page_edit(
                     &mut doc.buffer,
                     page_start_char,
-                    &original_page,
+                    &page_text,
                     page_buffer.text(),
                 ) {
                     eprintln!("[EDITOR] Could not apply paged edit: {error}");
@@ -1402,12 +1487,19 @@ fn show_text_area(ui: &mut Ui, cx: AreaContext<'_>) -> AreaResult {
                 .desired_rows(desired_rows)
                 .desired_width(f32::INFINITY)
                 .lock_focus(true)
-                .id_source(("main-editor", page_start_line))
+                .id_source(("main-editor", document_id, page_start_line))
                 .layouter(&mut layouter)
                 .show(ui)
         };
+        // egui keeps up to 100 full copies of the text for its own undo. Undo and
+        // redo go through EditorBuffer (which stores diffs), so drop them.
+        output.state.clear_undoer();
         let editor_id = output.response.id;
         *text_edit_id = Some(editor_id);
+        text_edit_ids
+            .entry(document_id)
+            .or_default()
+            .insert(editor_id);
         if output.response.changed() {
             doc.dirty = true;
         }
@@ -2105,7 +2197,7 @@ fn build_layout(
         return (plain_text_layout_job(text, wrap_width, font_size, word_wrap), None);
     }
 
-    let Some(highlighted) = syntax.highlight_all_for_path(text, path) else {
+    let Some(highlighted) = syntax.highlight_spans_for_path(text, path) else {
         return (plain_text_layout_job(text, wrap_width, font_size, word_wrap), None);
     };
 
@@ -2117,7 +2209,7 @@ fn build_layout(
         keep_trailing_whitespace: true,
         ..Default::default()
     };
-    for (line_index, segments) in highlighted.iter().enumerate() {
+    for (line_index, (line, segments)) in text.split_inclusive('\n').zip(&highlighted).enumerate() {
         let hide = is_line_hidden(hidden, line_index);
         for segment in segments {
             let format = if hide {
@@ -2133,10 +2225,10 @@ fn build_layout(
                     ..Default::default()
                 }
             };
-            job.append(&segment.text, 0.0, format);
+            job.append(&line[segment.start..segment.end], 0.0, format);
         }
     }
-    let minimap = minimap::lines_from_highlight(&highlighted);
+    let minimap = minimap::lines_from_highlight_spans(text, &highlighted);
     (job, Some(minimap))
 }
 
@@ -2169,6 +2261,7 @@ fn plain_text_layout_job(text: &str, wrap_width: f32, font_size: f32, word_wrap:
 fn cached_syntax_galley(
     ui: &Ui,
     syntax: &SyntaxEngine,
+    document: u64,
     path: Option<&Path>,
     text: &str,
     wrap_width: f32,
@@ -2182,7 +2275,8 @@ fn cached_syntax_galley(
     let wrap_width = (wrap_width * 2.0).round() as i32;
 
     if let Some(cached) = cache
-        && cached.text == text
+        && cached.document == document
+        && cached.galley.job.text == text
         && cached.path == path
         && cached.wrap_width == wrap_width
         && cached.hidden_key == hidden_key
@@ -2191,6 +2285,10 @@ fn cached_syntax_galley(
     {
         return Arc::clone(&cached.galley);
     }
+
+    // Release the previous galley before building the next one, so that two
+    // full layouts are not kept alive by this cache at the same time.
+    *cache = None;
 
     let (job, minimap) = build_layout(
         syntax,
@@ -2203,7 +2301,7 @@ fn cached_syntax_galley(
     );
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     *cache = Some(LayoutCache {
-        text: text.to_owned(),
+        document,
         path,
         wrap_width,
         hidden_key,
@@ -2223,25 +2321,28 @@ fn apply_page_edit(
     original: &str,
     edited: &str,
 ) -> Result<(), plutonium_engine::EditorError> {
-    let original_chars: Vec<_> = original.chars().collect();
-    let edited_chars: Vec<_> = edited.chars().collect();
-    let prefix_len = original_chars
-        .iter()
-        .zip(&edited_chars)
+    // Compare in place: collecting both texts into `Vec<char>` would cost
+    // 4 bytes per character for each of them.
+    let prefix_bytes: usize = original
+        .chars()
+        .zip(edited.chars())
         .take_while(|(left, right)| left == right)
-        .count();
-    let suffix_len = original_chars[prefix_len..]
-        .iter()
+        .map(|(character, _)| character.len_utf8())
+        .sum();
+    let suffix_bytes: usize = original[prefix_bytes..]
+        .chars()
         .rev()
-        .zip(edited_chars[prefix_len..].iter().rev())
+        .zip(edited[prefix_bytes..].chars().rev())
         .take_while(|(left, right)| left == right)
+        .map(|(character, _)| character.len_utf8())
+        .sum();
+    let replacement = &edited[prefix_bytes..edited.len() - suffix_bytes];
+    let start = page_start_char + original[..prefix_bytes].chars().count();
+    let removed = original[prefix_bytes..original.len() - suffix_bytes]
+        .chars()
         .count();
-    let replacement: String = edited_chars[prefix_len..edited_chars.len() - suffix_len]
-        .iter()
-        .collect();
-    let range = page_start_char + prefix_len..page_start_char + original_chars.len() - suffix_len;
 
-    buffer.apply_edit(range, &replacement)
+    buffer.apply_edit(start..start + removed, replacement)
 }
 
 fn render_new_file_prompt(ui: &mut Ui, state: &mut EditorState, workspace_root: &Path) {
@@ -2548,22 +2649,82 @@ mod tests {
     #[test]
     fn closing_a_clean_tab_is_immediate_and_a_dirty_one_asks_first() {
         let mut state = EditorState::default();
+        let ctx = egui::Context::default();
         for name in ["a.rs", "b.rs", "c.rs"] {
             state
                 .documents
                 .push(Document::new(None, name.to_owned(), EditorBuffer::new()));
         }
         state.active = 2;
-        state.request_close(0);
+        state.request_close(0, &ctx);
         assert_eq!(state.documents.len(), 2);
         assert_eq!(state.documents[state.active].title, "c.rs");
 
         state.documents[0].dirty = true;
         let id = state.documents[0].id;
-        state.request_close(0);
+        state.request_close(0, &ctx);
         assert_eq!(state.documents.len(), 2);
         assert_eq!(state.pending_close, Some(id));
         assert!(state.has_unsaved_changes());
+    }
+
+    #[test]
+    fn closing_a_document_releases_its_editor_and_search_state() {
+        let ctx = egui::Context::default();
+        let mut state = EditorState::default();
+        state.documents.push(Document::new(
+            None,
+            "large.rs".to_owned(),
+            EditorBuffer::from_text("fn main() {}"),
+        ));
+        let document_id = state.documents[0].id;
+        let text_edit_id = Id::unique("closed-document-editor");
+        TextEdit::store_state(&ctx, text_edit_id, egui::text_edit::TextEditState::default());
+        state.text_edit_id = Some(text_edit_id);
+        state
+            .text_edit_ids
+            .entry(document_id)
+            .or_default()
+            .insert(text_edit_id);
+        state.search.key = Some(SearchKey {
+            document: document_id,
+            revision: 0,
+            query: "main".to_owned(),
+            options: Default::default(),
+        });
+        state.search.matches = vec![0..4, 5..9];
+        state.search.current = Some(0);
+
+        let syntax = SyntaxEngine::new();
+        let mut layout_cache = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            cached_syntax_galley(
+                ui,
+                &syntax,
+                document_id,
+                Some(Path::new("large.rs")),
+                "fn main() {}",
+                300.0,
+                &[],
+                0,
+                &mut layout_cache,
+                14.0,
+                true,
+            );
+        });
+        output.textures_delta.clear();
+        state.layout_cache = layout_cache;
+        assert!(state.layout_cache.is_some());
+
+        state.close_document(0, &ctx);
+
+        assert!(state.documents.is_empty());
+        assert!(state.layout_cache.is_none());
+        assert!(state.text_edit_ids.is_empty());
+        assert!(TextEdit::load_state(&ctx, text_edit_id).is_none());
+        assert!(state.search.matches.is_empty());
+        assert!(state.search.key.is_none());
+        assert_eq!(state.search.current, None);
     }
 
     #[test]

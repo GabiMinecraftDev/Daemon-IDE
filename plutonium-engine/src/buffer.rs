@@ -43,9 +43,13 @@ impl EditorBuffer {
     }
 
     pub fn from_text(text: &str) -> Self {
+        Self::from_owned_text(text.to_owned())
+    }
+
+    pub fn from_owned_text(text: String) -> Self {
         Self {
-            rope: Rope::from_str(text),
-            cached_text: text.to_owned(),
+            rope: Rope::from_str(&text),
+            cached_text: text,
             revision: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -455,6 +459,14 @@ mod tests {
 
         assert_eq!(buffer.line_range(1, 2), (6, "βeta\ngamma\n".to_owned()));
         assert_eq!(buffer.line_range(3, 10), (17, "delta".to_owned()));
+    }
+
+    #[test]
+    fn from_owned_text_keeps_unicode_content() {
+        let buffer = EditorBuffer::from_owned_text("aβ\n🙂".to_owned());
+
+        assert_eq!(buffer.text(), "aβ\n🙂");
+        assert_eq!(buffer.line_count(), 2);
     }
 
     #[test]

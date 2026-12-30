@@ -1,6 +1,6 @@
 use crate::theme;
 use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
-use plutonium_engine::HighlightSegment;
+use plutonium_engine::{HighlightSegment, HighlightSpan};
 
 pub const MINIMAP_WIDTH: f32 = 96.0;
 const MAX_COLUMNS: usize = 120;
@@ -13,39 +13,59 @@ pub fn lines_from_highlight(highlighted: &[Vec<HighlightSegment>]) -> Vec<Minima
     highlighted
         .iter()
         .map(|segments| {
-            let mut runs: MinimapLine = Vec::new();
-            let mut column = 0usize;
-            for segment in segments {
-                let color = Color32::from_rgb(
-                    segment.foreground[0],
-                    segment.foreground[1],
-                    segment.foreground[2],
-                );
-                let mut run_start: Option<usize> = None;
-                for character in segment.text.chars() {
-                    if column >= MAX_COLUMNS {
-                        break;
-                    }
-                    if character.is_whitespace() {
-                        if let Some(start) = run_start.take() {
-                            runs.push((start as u16, (column - start) as u16, color));
-                        }
-                    } else if run_start.is_none() {
-                        run_start = Some(column);
-                    }
-                    column += if character == '\t' { 4 } else { 1 };
-                }
-                if let Some(start) = run_start.take() {
-                    runs.push((
-                        start as u16,
-                        (column.min(MAX_COLUMNS) - start) as u16,
-                        color,
-                    ));
-                }
-            }
-            runs
+            line_from_segments(
+                segments
+                    .iter()
+                    .map(|segment| (segment.text.as_str(), segment.foreground)),
+            )
         })
         .collect()
+}
+
+pub fn lines_from_highlight_spans(
+    text: &str,
+    highlighted: &[Vec<HighlightSpan>],
+) -> Vec<MinimapLine> {
+    text.split_inclusive('\n')
+        .zip(highlighted)
+        .map(|(line, spans)| {
+            line_from_segments(
+                spans
+                    .iter()
+                    .map(|span| (&line[span.start..span.end], span.foreground)),
+            )
+        })
+        .collect()
+}
+
+fn line_from_segments<'a>(segments: impl IntoIterator<Item = (&'a str, [u8; 3])>) -> MinimapLine {
+    let mut runs: MinimapLine = Vec::new();
+    let mut column = 0usize;
+    for (text, foreground) in segments {
+        let color = Color32::from_rgb(foreground[0], foreground[1], foreground[2]);
+        let mut run_start: Option<usize> = None;
+        for character in text.chars() {
+            if column >= MAX_COLUMNS {
+                break;
+            }
+            if character.is_whitespace() {
+                if let Some(start) = run_start.take() {
+                    runs.push((start as u16, (column - start) as u16, color));
+                }
+            } else if run_start.is_none() {
+                run_start = Some(column);
+            }
+            column += if character == '\t' { 4 } else { 1 };
+        }
+        if let Some(start) = run_start.take() {
+            runs.push((
+                start as u16,
+                (column.min(MAX_COLUMNS) - start) as u16,
+                color,
+            ));
+        }
+    }
+    runs
 }
 
 pub struct MinimapView {
@@ -158,6 +178,24 @@ mod tests {
         assert_eq!(runs[0], (4, 2, Color32::from_rgb(1, 2, 3)));
         assert_eq!(runs[1], (7, 6, Color32::from_rgb(4, 5, 6)));
         assert_eq!(runs[2], (14, 1, Color32::from_rgb(4, 5, 6)));
+    }
+
+    #[test]
+    fn span_based_minimap_matches_owned_highlight_segments() {
+        let text = "    fn main() {\n\tlet crab = \"🦀\";\n}";
+        let syntax = plutonium_engine::SyntaxEngine::new();
+        let path = std::path::Path::new("source.rs");
+        let spans = syntax
+            .highlight_spans_for_path(text, Some(path))
+            .expect("Rust syntax should be highlighted");
+        let segments = syntax
+            .highlight_all_for_path(text, Some(path))
+            .expect("Rust syntax should be highlighted");
+
+        assert_eq!(
+            lines_from_highlight_spans(text, &spans),
+            lines_from_highlight(&segments)
+        );
     }
 
     #[test]
