@@ -179,3 +179,8 @@ icons/                      Application icons
 - Ropey for text buffers
 - portable-pty for the integrated terminal
 - rfd for system dialogs
+
+## License
+
+Daemon IDE is licensed under the GNU General Public License v3.0.
+See [LICENSE](LICENSE) for the full license text.
