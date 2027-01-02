@@ -44,15 +44,7 @@ impl GpuPowerManager {
 
         let dedicated_gpu = detect_dedicated_gpu();
 
-        let preference = match user_preference {
-            egui_ui::settings::GpuPreference::Automatic => match power {
-                PowerSource::Battery => GpuPreference::PowerSaving,
-                PowerSource::AC if dedicated_gpu.is_some() => GpuPreference::HighPerformance,
-                PowerSource::AC | PowerSource::Unknown => GpuPreference::PowerSaving,
-            },
-            egui_ui::settings::GpuPreference::PowerSaving => GpuPreference::PowerSaving,
-            egui_ui::settings::GpuPreference::HighPerformance => GpuPreference::HighPerformance,
-        };
+        let preference = select_gpu_preference(user_preference, power, dedicated_gpu.is_some());
 
         Self {
             power,
@@ -174,6 +166,24 @@ impl GpuPowerManager {
     #[cfg(target_os = "macos")]
     fn configure_macos(&self) {
         println!("[GPU] macOS: GPU selection managed by the operating system");
+    }
+}
+
+fn select_gpu_preference(
+    user_preference: egui_ui::settings::GpuPreference,
+    power: PowerSource,
+    has_dedicated_gpu: bool,
+) -> GpuPreference {
+    match user_preference {
+        egui_ui::settings::GpuPreference::Automatic => match power {
+            PowerSource::Battery => GpuPreference::PowerSaving,
+            PowerSource::AC | PowerSource::Unknown if has_dedicated_gpu => {
+                GpuPreference::HighPerformance
+            }
+            PowerSource::AC | PowerSource::Unknown => GpuPreference::PowerSaving,
+        },
+        egui_ui::settings::GpuPreference::PowerSaving => GpuPreference::PowerSaving,
+        egui_ui::settings::GpuPreference::HighPerformance => GpuPreference::HighPerformance,
     }
 }
 
@@ -451,8 +461,42 @@ fn detect_linux_gpu() -> Option<GpuInfo> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_windows_gpu_inventory, GpuVendor};
+    use super::{
+        parse_windows_gpu_inventory, select_gpu_preference, GpuPreference, GpuVendor, PowerSource,
+    };
+    use egui_ui::settings::GpuPreference as UserGpuPreference;
 
+    #[test]
+    fn automatic_preference_uses_dedicated_gpu_when_power_source_is_unknown() {
+        assert_eq!(
+            select_gpu_preference(UserGpuPreference::Automatic, PowerSource::Unknown, true),
+            GpuPreference::HighPerformance
+        );
+    }
+
+    #[test]
+    fn automatic_preference_keeps_power_saving_without_dedicated_gpu_when_power_is_unknown() {
+        assert_eq!(
+            select_gpu_preference(UserGpuPreference::Automatic, PowerSource::Unknown, false),
+            GpuPreference::PowerSaving
+        );
+    }
+
+    #[test]
+    fn explicit_gpu_preference_overrides_power_source_and_detection() {
+        assert_eq!(
+            select_gpu_preference(UserGpuPreference::PowerSaving, PowerSource::Unknown, true),
+            GpuPreference::PowerSaving
+        );
+        assert_eq!(
+            select_gpu_preference(
+                UserGpuPreference::HighPerformance,
+                PowerSource::Battery,
+                false
+            ),
+            GpuPreference::HighPerformance
+        );
+    }
     #[test]
     fn windows_gpu_inventory_prefers_nvidia_over_other_adapters() {
         let inventory = concat!(

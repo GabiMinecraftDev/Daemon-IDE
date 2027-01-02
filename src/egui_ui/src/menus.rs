@@ -124,7 +124,7 @@ pub fn show_about(ctx: &Context, open: &mut bool) {
         .open(open)
         .resizable(false)
         .show(ctx, |ui| {
-            ui.heading(RichText::new("◈ Daemon IDE").color(theme::accent()));
+            ui.heading(RichText::new("Daemon IDE").color(theme::accent()));
             ui.label("A native Rust editor powered by egui.");
             ui.add_space(6.0);
             ui.label(
